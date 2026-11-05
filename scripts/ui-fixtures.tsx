@@ -9,6 +9,14 @@ import { Presence } from "../src/ui/Motion";
 import type { CourseMeeting } from "../src/domain/schedule";
 import "../src/styles.css";
 import "../src/material.css";
+import "../src/ui/glass.css";
+import "../src/ui/calendar-glass.css";
+import "../src/ui/pages-glass.css";
+import "../src/ui/dialogs-glass.css";
+import "../src/ui/liquid-glass.css";
+import "../src/ui/liquid-motion.css";
+import { initializeAppearance } from "../src/ui/appearance";
+initializeAppearance();
 const sample: CourseMeeting = { id: "visual-course", courseCode: "UI101", title: "大学英语（一）", teacher: "示例教师", location: "教学楼 A-301", day: 4, startPeriod: 1, endPeriod: 2, weeks: [1,3,5,7,9], color: "teal" };
 function Fixtures() {
   const [open,setOpen]=useState<"sync" | "import" | "export" | undefined>();

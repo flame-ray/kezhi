@@ -6,6 +6,7 @@ import { normalizeGrades } from "../grades/gradeCenter";
 import { normalizeSelectionAssistant } from "../selection/selectionAssistant";
 import { parseExams } from "../exams/exams";
 import { normalizeCourseExceptions } from "../domain/courseExceptions";
+import { parseStudentLife } from '../studentLife/studentLife';
 
 const colors: CourseColor[] = ["blue", "teal", "coral", "violet", "rose", "amber", "indigo"];
 const statuses: CourseStatus[] = ["normal", "changed", "cancelled"];
@@ -58,6 +59,7 @@ export function parseScheduleBackup(text: string): ScheduleSnapshot {
     grades: normalizeGrades(raw.grades),
     exams: raw.exams === undefined ? undefined : parseExams(raw.exams),
     courseExceptions: normalizeCourseExceptions(raw.courseExceptions),
+    studentLife: raw.studentLife === undefined ? undefined : parseStudentLife(raw.studentLife),
   };
 }
 

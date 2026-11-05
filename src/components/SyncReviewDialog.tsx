@@ -3,6 +3,7 @@ import type { CourseMeeting } from "../domain/schedule";
 import type { ScheduleSyncPlan, SyncChoice, SyncChangeKind } from "../sync/scheduleSync";
 import { Icon } from "../ui/Icon";
 import { DialogSurface } from "../ui/DialogSurface";
+import { summarizeMeeting } from '../studentLife/studentLife';
 
 interface SyncReviewDialogProps {
   plan: ScheduleSyncPlan;
@@ -45,6 +46,5 @@ function officialDescription(kind: SyncChangeKind, course?: CourseMeeting): stri
 }
 
 function summarizeCourse(course: CourseMeeting): string {
-  const day = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][course.day - 1];
-  return `${day} 第${course.startPeriod}–${course.endPeriod}节 · ${course.location}`;
+  return summarizeMeeting(course);
 }

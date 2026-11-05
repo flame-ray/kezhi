@@ -7,14 +7,11 @@ interface EmptyScheduleProps {
 
 export function EmptySchedule({ onImport, onCreate }: EmptyScheduleProps) {
   return (
-    <div className="empty-schedule-overlay">
-      <div className="empty-weave" aria-hidden="true">
-        <i /><i /><i />
-        <span><Icon name="calendar" /></span>
-      </div>
-      <span className="empty-eyebrow">从这里开始</span>
+    <div className="empty-schedule-overlay empty-schedule-glass">
+      <div className="empty-calendar-mark" aria-hidden="true"><Icon name="calendar" /></div>
+      <span className="empty-eyebrow">让每一天，井然有序</span>
       <h2>导入你的第一张课表</h2>
-      <p>连接学校教务系统，或导入日历文件。课程与账号保存在本机，导入前可以检查每一项。</p>
+      <p>登录教务系统，或导入已有课表。<br />先预览，再保存，课程只留在本机。</p>
       <div className="empty-actions">
         <button className="primary-button" onClick={onImport}><Icon name="school" />导入教务课表</button>
         <button className="soft-button" onClick={onCreate}><Icon name="plus" />手动添加课程</button>

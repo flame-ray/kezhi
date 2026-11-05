@@ -94,6 +94,7 @@ export interface ScheduleSnapshot {
   exams?: import('../exams/exams').ExamRecord[];
   courseExceptions?: CourseException[];
   importBackup?: ImportSafetyBackup;
+  studentLife?: import('../studentLife/studentLife').StudentLifeState;
 }
 export interface ImportSafetyBackup { createdAt: string; reason: string; data: string }
 import type { GradeRecord } from "../grades/gradeCenter";

@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -91,6 +92,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   private var pageLoadFailed = false
   private val approvedLoginHosts = mutableSetOf<String>()
   private var pendingNavigation: android.app.AlertDialog? = null
+  private var openingLogin = false
 
   @Command
   fun open(invoke: Invoke) {
@@ -108,7 +110,17 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     activity.runOnUiThread {
-      val accountChanged = currentAccountId.isNotEmpty() && currentAccountId != args.accountId
+      if (openingLogin) {
+        invoke.reject("正在切换学校账号，请稍后重试")
+        return@runOnUiThread
+      }
+      openingLogin = true
+      val ownership = activity.getSharedPreferences("kezhi_browser_owner", Activity.MODE_PRIVATE)
+      val owner = "${args.schoolId}:${args.accountId}:${args.allowedHost.lowercase(Locale.ROOT)}"
+      // Cookies are shared across WebViews. Unknown ownership on cold start must not reuse another student's session.
+      val accountChanged = ownership.getString("owner", null) != owner
+      val oldHost = ownership.getString("host", "") ?: ""
+      val previousHosts = approvedLoginHosts.toSet() + (ownership.getStringSet("hosts", emptySet()) ?: emptySet())
       currentSchoolId = args.schoolId
       currentAccountId = args.accountId
       currentMode = when (args.mode) { "selection" -> "selection"; "schedule-page" -> "schedule-page"; else -> "schedule" }
@@ -125,12 +137,20 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       disposeDialog()
 
       if (accountChanged) {
+        for (hostToClear in (previousHosts + listOf(oldHost, allowedHost)).filter { it.isNotBlank() }) {
+          WebStorage.getInstance().deleteOrigin("https://$hostToClear")
+        }
         CookieManager.getInstance().removeAllCookies {
           CookieManager.getInstance().flush()
-          activity.runOnUiThread { createLoginDialog(args.url, invoke) }
+          activity.runOnUiThread {
+            ownership.edit().putString("owner", owner).putString("host", allowedHost).putStringSet("hosts", setOf(allowedHost)).apply()
+            createLoginDialog(args.url, invoke)
+            openingLogin = false
+          }
         }
       } else {
         createLoginDialog(args.url, invoke)
+        openingLogin = false
       }
     }
   }
@@ -635,6 +655,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       .setNegativeButton("取消") { _, _ -> statusText?.text = "已取消跳转到 $host" }
       .setPositiveButton("确认并继续") { _, _ ->
         approvedLoginHosts.add(host)
+        activity.getSharedPreferences("kezhi_browser_owner", Activity.MODE_PRIVATE).edit().putStringSet("hosts", approvedLoginHosts.toSet()).apply()
         view.loadUrl(uri.toString())
       }
       .create()

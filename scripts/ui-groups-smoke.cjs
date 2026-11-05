@@ -1,0 +1,76 @@
+// Local UI contract test. No school requests or real credentials.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require(process.env.KEZHI_PLAYWRIGHT_PATH || 'playwright');
+const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
+(async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Shanghai' });
+    await context.route('**/*', r => new URL(r.request().url()).origin === base ? r.continue() : r.abort());
+    const page = await context.newPage(), errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(base);
+    const share = await page.evaluate(async () => {
+      const { defaultPresets, demoCourses } = await import('/src/data/demo.ts');
+      const { createMember, encodeMemberShare } = await import('/src/groups/groupSchedules.ts');
+      const own = { courses: [{ ...demoCourses[0], id: 'own', day: 4, weeks: [1, 3] }], presets: defaultPresets, activePresetId: 'summer', termStartsOn: '2026-09-14', teachingStartsOn: '2026-09-17' };
+      localStorage.setItem('kezhi.schedule.prototype.v2', JSON.stringify(own));
+      window.originalOwn = JSON.stringify(own.courses);
+      return encodeMemberShare(createMember('小林', { ...own, courses: [{ ...own.courses[0], id: 'friend', title: '朋友的数学课' }] }));
+    });
+    await page.reload();
+    const ownBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('kezhi.schedule.prototype.v2')).courses);
+    await page.getByRole('button', { name: '多人', exact: true }).click();
+    await page.getByLabel('新小组名称', { exact: true }).fill('宿舍');
+    await page.getByRole('button', { name: '创建小组', exact: true }).click();
+    await page.getByRole('button', { name: '成员管理', exact: true }).click();
+    await page.locator('.groups-body input[type=file]').setInputFiles({ name: 'friend.json', mimeType: 'application/json', buffer: Buffer.from(share) });
+    await page.getByRole('button', { name: '确认保存', exact: true }).click();
+    await page.getByText('成员课表已独立保存，主课表未改变', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: '小林', exact: true }).count(), 1);
+    await page.getByRole('button', { name: '课表对照', exact: true }).click();
+    await page.getByLabel('查看日期', { exact: true }).fill('2026-09-17');
+    await page.getByText('朋友的数学课', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '找共同时间', exact: true }).click();
+    await page.getByLabel('结束日期', { exact: true }).fill('2026-09-17');
+    await page.getByRole('button', { name: '安排 60 分钟', exact: true }).first().click();
+    await page.getByText('已安排活动（本机）', { exact: true }).waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: '导出日历邀请', exact: true }).click();
+    assert.match((await download).suggestedFilename(), /\.ics$/);
+    fs.mkdirSync('tmp/ui-groups', { recursive: true });
+    await page.screenshot({ path: 'tmp/ui-groups/groups-light.png' });
+    await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+    await page.screenshot({ path: 'tmp/ui-groups/groups-dark.png' });
+    await page.setViewportSize({ width: 320, height: 740 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await page.locator('.groups-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.screenshot({ path: 'tmp/ui-groups/groups-320.png' });
+    await page.getByRole('button', { name: '关闭多人课表', exact: true }).click();
+    await page.reload();
+    await page.getByRole('button', { name: '多人', exact: true }).click();
+    await page.getByRole('button', { name: '成员管理', exact: true }).click();
+    await page.getByRole('heading', { name: '小林', exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('kezhi.schedule.prototype.v2')).courses), ownBefore);
+    // Invalid file must not remove/replace an already saved member.
+    await page.locator('.groups-body input[type=file]').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"bad"}') });
+    await page.getByText('请选择课织分享文件或 JSON 课表备份', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('heading', { name: '小林', exact: true }).count(), 1);
+    await page.getByRole('button', { name: '移除成员', exact: true }).click();
+    assert.equal(await page.getByRole('heading', { name: '小林', exact: true }).count(), 1);
+    await page.getByRole('button', { name: '确认移除课表', exact: true }).click();
+    await page.getByText('已移除此成员课表；原教务账号及系统保险库未删除', { exact: true }).waitFor();
+    assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('kezhi.group-schedules.v1')))).groups[0].members.length, 0);
+    await page.evaluate(() => { window.originalSetItem = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'kezhi.group-schedules.v1') throw Error('模拟存储空间不足'); return window.originalSetItem.call(this, key, value); }; });
+    await page.getByLabel('新小组名称', { exact: true }).fill('第二个小组');
+    await page.getByRole('button', { name: '创建小组', exact: true }).click();
+    await page.getByText('模拟存储空间不足', { exact: true }).waitFor();
+    assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('kezhi.group-schedules.v1')))).groups.length, 1);
+    await page.evaluate(() => Storage.prototype.setItem = window.originalSetItem);
+    await page.getByRole('button', { name: '创建小组', exact: true }).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('kezhi.group-schedules.v1')).groups.length === 2);
+    assert.deepEqual(errors, []);
+    console.log('PASS: import, independent storage, comparisons, common time, local activity, ICS, reload, privacy, invalid import, delete confirmation, light/dark/320px');
+  } finally { await browser.close(); }
+})().catch(e => { console.error(e); process.exitCode = 1; });

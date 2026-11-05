@@ -1,11 +1,23 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { BackgroundProvider } from "./backgrounds/BackgroundProvider";
 import "./styles.css";
 import "./material.css";
+import "./ui/glass.css";
+import "./ui/calendar-glass.css";
+import "./ui/pages-glass.css";
+import "./ui/dialogs-glass.css";
+import "./backgrounds/background.css";
+import "./ui/liquid-glass.css";
+import "./ui/liquid-motion.css";
+import { initializeAppearance } from "./ui/appearance";
+
+const disposeAppearance = initializeAppearance();
+if (import.meta.hot) import.meta.hot.dispose(disposeAppearance);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <BackgroundProvider><App /></BackgroundProvider>
   </StrictMode>,
 );

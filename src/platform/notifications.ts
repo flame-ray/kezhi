@@ -33,8 +33,8 @@ export async function replaceScheduledCourseNotifications(reminders: ScheduledCo
   if (capabilities.platform === "android") {
     await createChannel({
       id: COURSE_CHANNEL_ID,
-      name: "课程与考试提醒",
-      description: "按实际时间提醒即将开始的课程与考试",
+      name: "课程、考试与作业提醒",
+      description: "按实际时间提醒课程、考试与作业截止",
       importance: Importance.High,
       visibility: Visibility.Private,
       lights: true,
@@ -51,7 +51,7 @@ export async function replaceScheduledCourseNotifications(reminders: ScheduledCo
       autoCancel: true,
       group: "kezhi-courses",
       channelId: capabilities.platform === "android" ? COURSE_CHANNEL_ID : undefined,
-      extra: { courseId: reminder.courseId, week: reminder.week, ...(reminder.examId ? { examId: reminder.examId } : {}) },
+      extra: { courseId: reminder.courseId, week: reminder.week, ...(reminder.examId ? { examId: reminder.examId } : {}), ...(reminder.assignmentId ? { assignmentId: reminder.assignmentId } : {}) },
     });
   }
   return reminders.length;
@@ -60,6 +60,14 @@ export async function replaceScheduledCourseNotifications(reminders: ScheduledCo
 export async function clearScheduledCourseNotifications(): Promise<void> {
   if (!getRuntimeCapabilities().native) return;
   if (await isPermissionGranted()) await cancelScheduledCourseNotifications();
+}
+
+/** Never prompt for permission from an automatic check. In-app inbox is primary. */
+export async function sendScheduleUpdateNotification(count: number): Promise<void> {
+  const runtime = getRuntimeCapabilities();
+  if (!runtime.native || !(await isPermissionGranted())) return;
+  if (runtime.platform === 'android') await createChannel({ id: 'schedule-updates', name: '课表变更', description: '官网课表变化待确认', importance: Importance.Default, visibility: Visibility.Private });
+  sendNotification({ id: 700000001, title: '课表有新变化', body: `${count} 项变化待确认，请打开课织的“课表变更”查看。`, autoCancel: true, channelId: runtime.platform === 'android' ? 'schedule-updates' : undefined });
 }
 
 async function cancelScheduledCourseNotifications(): Promise<void> {
@@ -75,8 +83,8 @@ export async function sendReminderTestNotification(): Promise<void> {
   if (capabilities.platform === "android") {
     await createChannel({
       id: COURSE_CHANNEL_ID,
-      name: "课程与考试提醒",
-      description: "按实际时间提醒即将开始的课程与考试",
+      name: "课程、考试与作业提醒",
+      description: "按实际时间提醒课程、考试与作业截止",
       importance: Importance.High,
       visibility: Visibility.Private,
       lights: true,

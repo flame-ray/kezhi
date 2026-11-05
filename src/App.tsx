@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CourseDetails } from "./components/CourseDetails";
+import { BackgroundLayer } from "./backgrounds/BackgroundLayer";
+import { AssignmentEditor, AssignmentsDialog, DepartureDialog, UpdatesDialog } from './studentLife/StudentLifeDialogs';
+import { buildAssignmentReminders, parseAssignments, parseStudentLife, recordSchoolCheck, recordSyncReceipt, syncScope, type Assignment } from './studentLife/studentLife';
+import { sendScheduleUpdateNotification } from './platform/notifications';
+import './studentLife/student-life.css';
 import { CampusMapDialog } from "./components/CampusMapDialog";
 import { CourseOccurrenceDialog } from "./components/CourseOccurrenceDialog";
 import { CourseChangesDialog } from "./components/CourseChangesDialog";
@@ -15,6 +20,7 @@ import { ExportDialog } from "./components/ExportDialog";
 import { ImportWizard, type ImportWizardHandle } from "./components/ImportWizard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
+import { useReleaseCheck } from './updates/useReleaseCheck';
 import { ExamEditorDialog } from "./components/ExamEditorDialog";
 import { ExamsPage } from "./components/ExamsPage";
 import { ExamCalendarImportDialog } from './components/ExamCalendarImportDialog';
@@ -57,11 +63,14 @@ import { useCourseWidget } from "./widgets/useCourseWidget";
 import { useWidgetNavigation } from "./widgets/useWidgetNavigation";
 import { resolveWidgetCourse } from "./widgets/widgetNavigation";
 import { dateFromOccurrenceKey } from "./domain/courseExceptions";
+import type { GroupsHandle } from './groups/GroupsDialog';
+import { useGroups } from './groups/useGroups';
+const GroupsDialog = lazy(() => import('./groups/GroupsDialog').then(module => ({ default: module.GroupsDialog })));
 
 const STORAGE_KEY = "kezhi.schedule.prototype.v2";
 const THEME_KEY = "kezhi.appearance.theme";
 function normalizeSnapshot(snapshot: ScheduleSnapshot): ScheduleSnapshot {
-  return { ...snapshot, exams: parseExams(snapshot.exams), courseExceptions: normalizeCourseExceptions(snapshot.courseExceptions), ...normalizeAcademicCalendar(snapshot), reminderSettings: normalizeReminderSettings(snapshot.reminderSettings), selectionAssistant: normalizeSelectionAssistant(snapshot.selectionAssistant), grades: normalizeGrades(snapshot.grades) };
+  return { ...snapshot, studentLife: parseStudentLife(snapshot.studentLife), exams: parseExams(snapshot.exams), courseExceptions: normalizeCourseExceptions(snapshot.courseExceptions), ...normalizeAcademicCalendar(snapshot), reminderSettings: normalizeReminderSettings(snapshot.reminderSettings), selectionAssistant: normalizeSelectionAssistant(snapshot.selectionAssistant), grades: normalizeGrades(snapshot.grades) };
 }
 
 function saveCompatibilitySnapshot(snapshot: ScheduleSnapshot): boolean {
@@ -96,7 +105,13 @@ function initialTheme(): AppTheme {
 }
 
 export function App() {
+  const [groupsOpen, setGroupsOpen] = useState(false);
+  const groupsRef = useRef<GroupsHandle>(null);
   const [snapshot, setSnapshot] = useState<ScheduleSnapshot>(initialSnapshot);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const [lifeOpen, setLifeOpen] = useState<'departure' | 'assignments' | 'updates'>();
+  const [editingAssignment, setEditingAssignment] = useState<{ task?: Assignment; course?: CourseMeeting }>();
   const [activePage, setActivePage] = useState<PrimaryPage>("课表");
   const [today, setToday] = useState(() => new Date());
   const [week, setWeek] = useState(() => visibleAcademicWeek(new Date(), resolveAcademicCalendar(normalizeAcademicCalendar(snapshot))));
@@ -109,18 +124,30 @@ export function App() {
   const [selectedDate, setSelectedDate] = useState<string>();
   const [editingGrade, setEditingGrade] = useState<GradeRecord | "new">();
   const [importOpen, setImportOpen] = useState(false);
+  const groups = useGroups(!groupsOpen && !importOpen);
   const [calendarImportOpen, setCalendarImportOpen] = useState(false);
   const [newCourseSlot, setNewCourseSlot] = useState<CourseDraftSlot>();
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
+  const releaseCheck = useReleaseCheck();
+  const [autoScheduleRefresh, setAutoScheduleRefresh] = useState(() => { try { return localStorage.getItem('kezhi.schedule.auto-refresh') !== 'false'; } catch { return true; } });
+  const autoRefreshAttempt = useRef({ scope: '', at: 0 });
   const [editingExam, setEditingExam] = useState<ExamRecord | 'new'>();
   const [examImportOpen, setExamImportOpen] = useState(false);
   const [deletedExam, setDeletedExam] = useState<ExamRecord>();
   const [changesOpen, setChangesOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [syncPlan, setSyncPlan] = useState<ScheduleSyncPlan>();
+  const assignments = useMemo(() => snapshot.studentLife?.assignments ?? [], [snapshot.studentLife?.assignments]);
+  const currentSyncScope = syncScope(snapshot);
+  const syncUpdates = snapshot.studentLife?.updates?.scope === currentSyncScope ? snapshot.studentLife.updates : undefined;
+  const pendingSyncPlan = useMemo(() => syncUpdates?.pending ? createScheduleSyncPlan(snapshot.courses, syncUpdates.pending.courses, new Date(syncUpdates.pending.checkedAt)) : undefined, [snapshot.courses, syncUpdates?.pending]);
+  useEffect(() => { setSyncPlan(undefined); }, [currentSyncScope]);
   const [toast, setToast] = useState<string>();
+  const noticedRelease = useRef('');
+  useEffect(() => { if (releaseCheck.newRelease && noticedRelease.current !== releaseCheck.newRelease.version) { noticedRelease.current = releaseCheck.newRelease.version; setToast(`发现课织 ${releaseCheck.newRelease.version}，点击首页版本提示或在设置中查看更新`); } }, [releaseCheck.newRelease]);
+  useEffect(() => { if (groups.notice) setToast(groups.notice.text); }, [groups.notice]);
   const [syncing, setSyncing] = useState(false);
   const [storageBackend, setStorageBackend] = useState<"loading" | "sqlite" | "local">(() => isTauriRuntime() ? "loading" : "local");
   const [theme, setTheme] = useState<AppTheme>(initialTheme);
@@ -193,7 +220,11 @@ export function App() {
 
   appBackHandlerRef.current = () => {
     if (returningHome.current) return;
+    if (groupsOpen) { rootBackGate.current.reset(); groupsRef.current?.goBack(); return; }
     if (campusTarget) { rootBackGate.current.reset(); setCampusTarget(undefined); return; }
+    if (editingAssignment) { rootBackGate.current.reset(); setEditingAssignment(undefined); return; }
+    if (syncPlan) { rootBackGate.current.reset(); setSyncPlan(undefined); return; }
+    if (lifeOpen) { rootBackGate.current.reset(); setLifeOpen(undefined); return; }
     if (editingExam || examImportOpen || updateOpen || occurrenceOpen || changesOpen || backupOpen) rootBackGate.current.reset();
     if (examImportOpen) { setExamImportOpen(false); return; }
     if (editingExam) { setEditingExam(undefined); return; }
@@ -345,7 +376,7 @@ export function App() {
             if (generation === reminderSyncGeneration.current) setScheduledReminderCount(0);
             return;
           }
-          const reminders = [...buildReminderSchedule(effectiveCourses, preset, calendar, reminderSettings), ...buildExamReminders(exams, reminderSettings.enabled)].sort((a,b) => a.at.getTime() - b.at.getTime()).slice(0,128);
+          const reminders = [...buildReminderSchedule(effectiveCourses, preset, calendar, reminderSettings), ...buildExamReminders(exams, reminderSettings.enabled), ...buildAssignmentReminders(assignments, reminderSettings.enabled)].sort((a,b) => a.at.getTime() - b.at.getTime()).slice(0,128);
           const count = await replaceScheduledCourseNotifications(reminders);
           if (generation === reminderSyncGeneration.current) setScheduledReminderCount(count);
         })
@@ -358,7 +389,7 @@ export function App() {
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [calendar, capabilities.native, preset, reminderSettings.enabled, reminderSettings.defaultMinutes, effectiveCourses, exams, storageBackend]);
+  }, [calendar, capabilities.native, preset, reminderSettings.enabled, reminderSettings.defaultMinutes, effectiveCourses, exams, assignments, storageBackend]);
 
   const changeWeek = (next: number) => {
     const safeWeek = Math.min(MAX_ACADEMIC_WEEK, Math.max(MIN_ACADEMIC_WEEK, next));
@@ -388,6 +419,7 @@ export function App() {
 
   const syncFromSchool = async (interactive: boolean) => {
     if (syncInFlight.current) return;
+    const requestScope = syncScope(snapshot);
     if (!snapshot.schoolId || !snapshot.accountId || !snapshot.academicYear || !snapshot.semester) {
       if (interactive) {
         setImportOpen(true);
@@ -402,9 +434,19 @@ export function App() {
       }
       return;
     }
+    if (snapshot.schoolId !== 'ndnu') {
+      if (interactive) {
+        setImportOpen(true);
+        setToast('该学校暂需在内置浏览器登录后读取课表；导入时会比较变更，原课表保持不变');
+      }
+      return;
+    }
     syncInFlight.current = true;
     setSyncing(true);
     try {
+      // Android reads a valid session first, then uses its native encrypted vault.
+      // Never expose the saved password to React or open a login page automatically.
+      if (capabilities.platform !== 'android') {
       const loginRequest = { schoolId: snapshot.schoolId, accountId: snapshot.accountId };
       await prepareSchoolSession(loginRequest);
       let authenticated = false;
@@ -419,11 +461,13 @@ export function App() {
         if (!status.windowOpen) break;
       }
       if (!authenticated) {
+        if (syncScope(snapshotRef.current) === requestScope) setSnapshot(current => syncScope(current) === requestScope ? { ...current, studentLife: { assignments: current.studentLife?.assignments ?? [], updates: { ...(current.studentLife?.updates?.scope === requestScope ? current.studentLife.updates : { scope: requestScope, history: [] }), error: '学校登录已过期或需要验证，请重新登录后检查。' } } } : current);
         if (interactive) {
           setImportOpen(true);
           setToast("学校登录已过期，请重新登录后导入");
         }
         return;
+      }
       }
       const payload = await fetchSchoolSchedule({
         schoolId: snapshot.schoolId,
@@ -432,6 +476,8 @@ export function App() {
         semester: snapshot.semester,
       });
       const official = parseZhengfangSchedule(payload.rows);
+      if (!official.courses.length) throw new Error('本次未读取到有效课程，为避免误删，已保留原课表。请在学校页面核对后重新导入。');
+      if (official.warnings.length) throw new Error('部分官网课程无法完整识别，本次检查未覆盖课表。请在学校页面核对后重新导入。');
       const recommendation = suggestAcademicCalendar({
         schoolId: snapshot.schoolId,
         academicYear: snapshot.academicYear,
@@ -439,16 +485,27 @@ export function App() {
         studentGrade: snapshot.studentGrade,
       });
       const aligned = alignImportedWeeks(official.courses, recommendation.importWeekOffset);
-      const plan = createScheduleSyncPlan(snapshot.courses, aligned.courses);
+      if (!aligned.courses.length) throw new Error('校历对齐后没有有效课程，请核对年级和开学日期；原课表未修改。');
+      if (syncScope(snapshotRef.current) !== requestScope) return;
+      const latest = snapshotRef.current;
+      const plan = createScheduleSyncPlan(latest.courses, aligned.courses);
+      const updates = recordSchoolCheck(latest, aligned.courses, new Date(plan.checkedAt), interactive);
+      const studentLife = parseStudentLife({ assignments: latest.studentLife?.assignments ?? [], updates });
+      setSnapshot(current => syncScope(current) === requestScope ? { ...current, studentLife: { ...studentLife, assignments: current.studentLife?.assignments ?? [] }, lastSyncAt: plan.checkedAt } : current);
       if (plan.changes.length === 0) {
-        setSnapshot((current) => ({ ...current, lastSyncAt: plan.checkedAt }));
         if (interactive) setToast(`课表已是最新 · ${plan.unchangedCount} 条课程无变化`);
       } else {
-        setSyncPlan(plan);
-        if (!interactive) setToast(`自动同步发现 ${plan.changes.length} 项变化，等待确认`);
+        // Review the exact normalized payload that is persisted, so opening and
+        // applying do not look like concurrent edits merely due to parser metadata.
+        if (interactive && studentLife.updates?.pending) setSyncPlan(createScheduleSyncPlan(latest.courses, studentLife.updates.pending.courses, new Date(plan.checkedAt)));
+        if (updates.pending && updates.pending.fingerprint !== latest.studentLife?.updates?.pending?.fingerprint) {
+          setToast(`发现 ${plan.changes.length} 项课表变化，已保存到变更通知`);
+          if (latest.reminderSettings?.enabled) void sendScheduleUpdateNotification(plan.changes.length).catch(() => setToast('变更已保存在应用内，系统通知发送失败'));
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (syncScope(snapshotRef.current) === requestScope) setSnapshot(current => syncScope(current) === requestScope ? { ...current, studentLife: { assignments: current.studentLife?.assignments ?? [], updates: { ...(current.studentLife?.updates?.scope === requestScope ? current.studentLife.updates : { scope: requestScope, history: [] }), error: message.slice(0,500) } } } : current);
       if (interactive) {
         if (/登录|会话|窗口/.test(message)) setImportOpen(true);
         setToast(message);
@@ -462,22 +519,29 @@ export function App() {
   const handleSync = () => syncFromSchool(true);
 
   useEffect(() => {
-    if (storageBackend === "loading") return;
-    if (capabilities.schoolLogin !== "separate-window") return;
-    if (!snapshot.schoolId || !snapshot.accountId || !snapshot.academicYear || !snapshot.semester) return;
+    if (storageBackend === "loading" || !autoScheduleRefresh || !capabilities.native || importOpen) return;
+    if (snapshot.schoolId !== 'ndnu' || !snapshot.accountId || !snapshot.academicYear || !snapshot.semester) return;
     const lastSync = snapshot.lastSyncAt ? Date.parse(snapshot.lastSyncAt) : 0;
     const stale = !Number.isFinite(lastSync) || Date.now() - lastSync >= 15 * 60 * 1000;
-    const timeout = stale ? window.setTimeout(() => void syncFromSchool(false), 1800) : undefined;
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") void syncFromSchool(false);
-    }, 30 * 60 * 1000);
+    const check = () => {
+      if (document.visibilityState !== 'visible' || syncInFlight.current) return;
+      const previous = autoRefreshAttempt.current;
+      if (previous.scope === currentSyncScope && Date.now() - previous.at < 30 * 60 * 1000) return;
+      autoRefreshAttempt.current = { scope: currentSyncScope, at: Date.now() };
+      void syncFromSchool(false);
+    };
+    const timeout = stale ? window.setTimeout(check, 1800) : undefined;
+    const interval = window.setInterval(check, 30 * 60 * 1000);
+    const resume = () => { const success = snapshotRef.current.lastSyncAt ? Date.parse(snapshotRef.current.lastSyncAt) : 0; if (!success || Date.now() - success >= 30 * 60 * 1000) check(); };
+    document.addEventListener('visibilitychange', resume);
     return () => {
       if (timeout) window.clearTimeout(timeout);
       window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', resume);
     };
     // This startup check intentionally keys only on the persisted connection.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageBackend, snapshot.schoolId, snapshot.accountId, snapshot.academicYear, snapshot.semester, snapshot.lastSyncAt]);
+  }, [storageBackend, currentSyncScope, snapshot.lastSyncAt, autoScheduleRefresh, importOpen]);
 
   const saveCourse = (meeting: CourseMeeting) => {
     setSnapshot((current) => {
@@ -507,9 +571,18 @@ export function App() {
 
   const applySyncChoices = (choices: Record<string, SyncChoice>) => {
     if (!syncPlan) return;
+    const current = snapshotRef.current;
+    const updates = current.studentLife?.updates;
+    if (!updates || updates.scope !== syncScope(current)) { setSyncPlan(undefined); setToast('账号或学期已变化，请重新检查'); return; }
+    if (updates.pending) {
+      const fresh = createScheduleSyncPlan(current.courses, updates.pending.courses, new Date(updates.pending.checkedAt));
+      if (JSON.stringify(fresh.changes) !== JSON.stringify(syncPlan.changes)) { setSyncPlan(fresh); setToast('课表在查看期间有变化，请重新确认'); return; }
+    }
+    let importBackup: ScheduleSnapshot['importBackup'];
+    try { importBackup = createImportSafetyBackup(current, '应用官网课表变更前'); } catch { setToast('无法建立回退备份，未修改课表'); return; }
     setSnapshot((current) => {
       const courses = applyScheduleSyncPlan(current.courses, syncPlan, choices);
-      return { ...current, courses, lastSyncAt: syncPlan.checkedAt };
+      return { ...current, courses, importBackup, lastSyncAt: syncPlan.checkedAt, studentLife: { assignments: current.studentLife?.assignments ?? [], updates: recordSyncReceipt(updates, syncPlan, choices) } };
     });
     setSyncPlan(undefined);
     setToast("同步选择已应用 · 记录已保存在本机");
@@ -872,8 +945,10 @@ export function App() {
   const schedulePage = activePage === "课表" || activePage === "今天";
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-page={activePage}>
+      <BackgroundLayer />
       <InteractionFeedback />
+      <Presence>{groupsOpen && <Suspense fallback={null}><GroupsDialog ref={groupsRef} controller={groups} own={snapshot} onClose={() => setGroupsOpen(false)} /></Suspense>}</Presence>
 
       <Sidebar
         active={settingsOpen ? "设置" : activePage === '考试' ? '今天' : activePage}
@@ -890,7 +965,7 @@ export function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div>
+          <div className="topbar-heading">
             <div className="breadcrumb"><span>{isLocalSchedule ? "自定义课表" : termLabel}</span><i />{pageContext}</div>
             <div className="title-row">
               <h1>{pageTitle}</h1>
@@ -900,11 +975,18 @@ export function App() {
           <div className="top-actions">
             {schedulePage && <button className="soft-button export-action" onClick={() => hasCourses ? setExportOpen(true) : setToast("请先导入或手动添加课程")}><Icon name="download" />导出</button>}
             {schedulePage && <button className="soft-button import-action" onClick={() => setImportOpen(true)}><Icon name="upload" /><span>导入</span></button>}
-            {schedulePage && <button className={`soft-button sync-action ${syncing ? "syncing" : ""}`} disabled={syncing} onClick={() => void handleSync()}><Icon name="refresh" />{syncing ? "同步中" : "同步"}</button>}
             <button className="soft-button theme-toggle" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "切换亮色主题" : "切换暗色主题"} title={theme === "dark" ? "切换亮色主题" : "切换暗色主题"}><Icon name={theme === "dark" ? "sun" : "moon"} /><span>{theme === "dark" ? "亮色" : "暗色"}</span></button>
-            {schedulePage && <button className="primary-button create-action" onClick={() => openNewCourse()}><Icon name="plus" /><span>新建课程</span></button>}
+            {schedulePage && <button className="primary-button create-action" aria-label="新建课程" onClick={() => openNewCourse()}><Icon name="plus" /><span>新建课程</span></button>}
           </div>
         </header>
+
+        {releaseCheck.newRelease && <button className="release-available-banner soft-button" onClick={() => setUpdateOpen(true)}><Icon name="download" />课织 {releaseCheck.newRelease.version} 可更新 · 查看说明</button>}
+        {schedulePage && <nav className="student-life-launches" aria-label="学习快捷入口">
+          <button className={`soft-button manual-schedule-update ${syncing ? 'syncing' : ''}`} disabled={syncing || storageBackend === 'loading'} aria-label="一键更新课表" aria-busy={syncing} title={syncUpdates?.checkedAt ? `上次成功检查：${new Date(syncUpdates.checkedAt).toLocaleString('zh-CN')}；有变化时逐项确认` : '读取官网课表，有变化时逐项确认'} onClick={() => void handleSync()}><Icon name="refresh" />{syncing ? '更新中…' : '更新课表'}</button>
+          <button className="soft-button" disabled={storageBackend === 'loading'} onClick={() => setLifeOpen('departure')}><Icon name="location" />出门上课</button>
+          <button className="soft-button" disabled={storageBackend === 'loading'} onClick={() => setLifeOpen('updates')}><Icon name="bell" />课表变更{pendingSyncPlan?.changes.length ? <b>{pendingSyncPlan.changes.length}</b> : syncUpdates?.error ? <b aria-label="检查未成功">!</b> : null}</button>
+          <button className="soft-button" disabled={storageBackend === 'loading'} onClick={() => setLifeOpen('assignments')}><Icon name="book" />作业{assignments.some(t => !t.completedAt) && <b>{assignments.filter(t => !t.completedAt).length}</b>}</button>
+        </nav>}
 
         <MotionRegion className="page-transition" motionKey={activePage}>
         {activePage === "课表" ? (
@@ -914,10 +996,11 @@ export function App() {
                 <button className="icon-button" onClick={() => changeWeek(week - 1)} aria-label="上一周"><Icon name="chevron-left" /></button>
                 <button className="today-button" onClick={() => changeWeek(currentAcademicWeek)}>本周</button>
                 <button className="icon-button" onClick={() => changeWeek(week + 1)} aria-label="下一周"><Icon name="chevron-right" /></button>
-                <button className="week-date" onClick={() => setTimetableOpen(true)} aria-label="调整第1周日期"><strong>第 {week} 周</strong><span>{formatWeekRange(view)}</span></button>
               </div>
+              <button className="week-date" onClick={() => setTimetableOpen(true)} aria-label="调整第1周日期"><strong>第 {week} 周</strong><span>{formatWeekRange(view)}</span></button>
               <div className="view-options">
-                <button className="preset-button" onClick={() => setTimetableOpen(true)}><Icon name="clock" /><span>{preset.name}</span><Icon name="chevron-right" /></button>
+                <button className="soft-button groups-launch" onClick={() => setGroupsOpen(true)}><Icon name="person" />多人</button>
+                <button className="preset-button" aria-label={`调整作息 · ${preset.name}`} onClick={() => setTimetableOpen(true)}><Icon name="clock" /><span>{preset.name}</span><Icon name="chevron-right" /></button>
                 <div className="segmented"><button className="active">周</button><button onClick={() => setActivePage("今天")}>日</button></div>
               </div>
             </section>
@@ -942,14 +1025,14 @@ export function App() {
                 {!hasCourses && <EmptySchedule onImport={() => setImportOpen(true)} onCreate={() => openNewCourse()} />}
                 <div className="calendar-hint"><span className="hint-dot" />左右滑动切周 · 长按空白格，用箭头调时间后点 ＋ · 淡色为非本周或未开课</div>
               </section>
-              <CourseDetails meeting={selected} preset={preset} reminderSettings={reminderSettings} onClose={() => setSelectedId(undefined)} onEdit={() => selectedBase && setEditingCourse(selectedBase)} onOccurrence={openSelectedOccurrence} onReminderChange={(minutes) => selectedBase && updateCourseReminder(selectedBase.id, minutes)} onOpenReminderSettings={() => setSettingsOpen(true)} onLocation={openCourseLocation} />
+              <CourseDetails meeting={selected} preset={preset} reminderSettings={reminderSettings} onClose={() => setSelectedId(undefined)} onEdit={() => selectedBase && setEditingCourse(selectedBase)} onOccurrence={openSelectedOccurrence} onReminderChange={(minutes) => selectedBase && updateCourseReminder(selectedBase.id, minutes)} onOpenReminderSettings={() => setSettingsOpen(true)} onLocation={openCourseLocation} onAssignment={course => setEditingAssignment({ course })} />
             </div>
           </div>
         ) : activePage === "今天" ? (
           <div className="view-stage today-view-stage" key="today">
             <div className="workspace today-workspace">
-              <TodayAgenda exams={exams} onOpenExams={() => { setSelectedId(undefined); setActivePage('考试'); }} onEditExam={setEditingExam} courses={effectiveCourses} preset={preset} calendar={calendar} onSelect={(meeting, date) => { setSelectedId(meeting.id); setSelectedDate(occurrenceDateKey(date)); }} onCreate={(day, startPeriod) => openNewCourse({ day, startPeriod })} onOpenWeek={(nextWeek) => { changeWeek(nextWeek); setActivePage("课表"); }} />
-              <CourseDetails meeting={selected} preset={preset} reminderSettings={reminderSettings} onClose={() => setSelectedId(undefined)} onEdit={() => selectedBase && setEditingCourse(selectedBase)} onOccurrence={openSelectedOccurrence} onReminderChange={(minutes) => selectedBase && updateCourseReminder(selectedBase.id, minutes)} onOpenReminderSettings={() => setSettingsOpen(true)} onLocation={openCourseLocation} />
+              <TodayAgenda exams={exams} assignments={assignments} onOpenAssignments={() => setLifeOpen('assignments')} onOpenExams={() => { setSelectedId(undefined); setActivePage('考试'); }} onEditExam={setEditingExam} courses={effectiveCourses} preset={preset} calendar={calendar} onSelect={(meeting, date) => { setSelectedId(meeting.id); setSelectedDate(occurrenceDateKey(date)); }} onCreate={(day, startPeriod) => openNewCourse({ day, startPeriod })} onOpenWeek={(nextWeek) => { changeWeek(nextWeek); setActivePage("课表"); }} />
+              <CourseDetails meeting={selected} preset={preset} reminderSettings={reminderSettings} onClose={() => setSelectedId(undefined)} onEdit={() => selectedBase && setEditingCourse(selectedBase)} onOccurrence={openSelectedOccurrence} onReminderChange={(minutes) => selectedBase && updateCourseReminder(selectedBase.id, minutes)} onOpenReminderSettings={() => setSettingsOpen(true)} onLocation={openCourseLocation} onAssignment={course => setEditingAssignment({ course })} />
             </div>
           </div>
         ) : activePage === "考试" ? (
@@ -987,6 +1070,8 @@ export function App() {
       <Presence>
       {settingsOpen && (
         <SettingsDialog
+          theme={theme}
+          onThemeChange={setTheme}
           onPinWidget={capabilities.platform === 'android' ? courseWidget.pin : undefined}
           widgetStatus={courseWidget.status}
           onRefreshWidget={capabilities.platform === 'android' ? courseWidget.refresh : undefined}
@@ -1006,7 +1091,17 @@ export function App() {
       )}
       </Presence>
 
-      <Presence>{updateOpen && <UpdateDialog onClose={() => setUpdateOpen(false)} />}</Presence>
+      <Presence>{updateOpen && <UpdateDialog releaseCheck={releaseCheck} onClose={() => setUpdateOpen(false)} />}</Presence>
+      <Presence>{lifeOpen === 'departure' && <DepartureDialog courses={effectiveCourses} preset={preset} calendar={calendar} tasks={assignments} schoolId={snapshot.schoolId} onClose={() => setLifeOpen(undefined)} onAssignments={() => setLifeOpen('assignments')} onLocation={course => {
+        if (snapshot.schoolId === 'ndnu') openCourseLocation(course);
+        else setToast(`当前学校地图尚未收录 · 教室：${course.location}`);
+      }} />}</Presence>
+      <Presence>{lifeOpen === 'assignments' && <AssignmentsDialog tasks={assignments} onClose={() => setLifeOpen(undefined)} onEdit={task => setEditingAssignment({ task })} onToggle={id => setSnapshot(current => ({ ...current, studentLife: { ...current.studentLife, assignments: (current.studentLife?.assignments ?? []).map(t => t.id === id ? { ...t, completedAt: t.completedAt ? undefined : new Date().toISOString() } : t) } }))} />}</Presence>
+      <Presence>{lifeOpen === 'updates' && <UpdatesDialog autoRefresh={autoScheduleRefresh} onAutoRefresh={value => { setAutoScheduleRefresh(value); try { localStorage.setItem('kezhi.schedule.auto-refresh', String(value)); } catch { setToast('自动刷新偏好未能写入本机，重启后可能恢复默认'); } }} updates={syncUpdates} count={pendingSyncPlan?.changes.length ?? 0} syncing={syncing} onClose={() => setLifeOpen(undefined)} onReview={() => setSyncPlan(pendingSyncPlan)} onCheck={() => { setLifeOpen(undefined); void handleSync(); }} />}</Presence>
+      <Presence>{editingAssignment && <AssignmentEditor task={editingAssignment.task} course={editingAssignment.course} courses={snapshot.courses} remindersEnabled={reminderSettings.enabled} onClose={() => setEditingAssignment(undefined)} onSave={task => {
+        try { const tasks = parseAssignments([...assignments.filter(t => t.id !== task.id), task]); setSnapshot(current => ({ ...current, studentLife: { ...current.studentLife, assignments: tasks } })); setEditingAssignment(undefined); setToast('作业已保存到本机'); }
+        catch (error) { setToast(error instanceof Error ? error.message : '作业保存失败'); }
+      }} onDelete={id => { setSnapshot(current => ({ ...current, studentLife: { ...current.studentLife, assignments: (current.studentLife?.assignments ?? []).filter(t => t.id !== id) } })); setEditingAssignment(undefined); setToast('作业已删除'); }} />}</Presence>
       <Presence>{examImportOpen && <ExamCalendarImportDialog exams={exams} onClose={()=>setExamImportOpen(false)} onImport={incoming=>{
         try { const next=mergeExams(exams,incoming); setSnapshot(current=>({...current,exams:next}));setExamImportOpen(false);setToast(`已添加 ${next.length-exams.length} 场考试，未覆盖原有记录`); } catch(error){setToast(error instanceof Error?error.message:'导入失败');}
       }} />}</Presence>
@@ -1109,7 +1204,7 @@ export function App() {
             openNewCourse();
           }}
           onRestore={(restored) => {
-            if (!importWithRecovery("JSON 备份导入前", current => normalizeSnapshot({ ...restored, exams: restored.exams ?? current.exams }))) return;
+            if (!importWithRecovery("JSON 备份导入前", current => normalizeSnapshot({ ...restored, exams: restored.exams ?? current.exams, studentLife: restored.studentLife ?? current.studentLife }))) return;
             setImportOpen(false);
             setToast(`已恢复 ${restored.courses.length} 条课程记录`);
           }}
@@ -1118,13 +1213,33 @@ export function App() {
             setCalendarImportOpen(true);
           }}
           onImported={(school, account, importedCourses, keepLocal, term) => {
+            const current = snapshotRef.current;
+            const sameScope = current.accountId === account.id && current.schoolId === school.id && current.academicYear === term.academicYear && current.semester === term.semester;
+            const sameCalendar = current.termStartsOn === normalizeTermStartKey(term.termStartsOn) && current.teachingStartsOn === normalizeTeachingStartKey(term.teachingStartsOn, term.termStartsOn) && current.studentGrade === term.studentGrade;
+            if (sameScope && sameCalendar && current.courses.some(c => c.source === 'school' || c.id.startsWith('zf-'))) {
+              if (!importedCourses.length) { setToast('未读取到课程，已保留原课表'); return; }
+              const updates = recordSchoolCheck(current, importedCourses, new Date(), true);
+              try {
+                const studentLife = parseStudentLife({ assignments: current.studentLife?.assignments ?? [], updates });
+                setSnapshot(s => ({ ...s, studentLife, lastSyncAt: updates.checkedAt }));
+                if (updates.pending) {
+                  setSyncPlan(createScheduleSyncPlan(current.courses, studentLife.updates!.pending!.courses, new Date(updates.pending.checkedAt)));
+                  setToast('发现课表变化，请确认后应用；原课表仍保留');
+                } else {
+                  // An unchanged import is a check, not a replacement. Keep local
+                  // IDs, assignment links, overrides, colors and reminder choices.
+                  setToast(`课表已是最新 · ${importedCourses.length} 条课程无变化`);
+                }
+                setImportOpen(false); return;
+              } catch (error) { setToast(error instanceof Error ? error.message : '课表变更读取失败'); return; }
+            }
             const imported = importWithRecovery("教务课表导入前", (current) => {
               const importedIds = new Set(importedCourses.map((course) => course.id));
               const localCourses = keepLocal ? current.courses.filter((course) => !importedIds.has(course.id)) : [];
               const sameContext = current.accountId === account.id && current.schoolId === school.id && current.academicYear === term.academicYear && current.semester === term.semester;
               const courseIds = new Set([...localCourses, ...importedCourses].map(course => course.id));
               const courseExceptions = sameContext ? current.courseExceptions?.filter(change => courseIds.has(change.courseId)) : [];
-              return { ...current, courseExceptions, schoolName: school.name, schoolId: school.id, accountId: account.id, academicYear: term.academicYear, semester: term.semester, studentGrade: term.studentGrade, termStartsOn: normalizeTermStartKey(term.termStartsOn), teachingStartsOn: normalizeTeachingStartKey(term.teachingStartsOn, term.termStartsOn), lastSyncAt: new Date().toISOString(), courses: [...localCourses, ...importedCourses] };
+              return { ...current, studentLife: { assignments: (current.studentLife?.assignments ?? []).map(t => sameContext ? t : { ...t, courseId: undefined }) }, courseExceptions, schoolName: school.name, schoolId: school.id, accountId: account.id, academicYear: term.academicYear, semester: term.semester, studentGrade: term.studentGrade, termStartsOn: normalizeTermStartKey(term.termStartsOn), teachingStartsOn: normalizeTeachingStartKey(term.teachingStartsOn, term.termStartsOn), lastSyncAt: new Date().toISOString(), courses: [...localCourses, ...importedCourses] };
             });
             if (!imported) return;
             setImportOpen(false);
@@ -1179,7 +1294,7 @@ export function App() {
       )}
 
       </Presence>
-      <Presence>{syncPlan && <SyncReviewDialog plan={syncPlan} onClose={() => setSyncPlan(undefined)} onApply={applySyncChoices} />}</Presence>
+      <Presence>{syncPlan && <SyncReviewDialog key={JSON.stringify(syncPlan)} plan={syncPlan} onClose={() => setSyncPlan(undefined)} onApply={applySyncChoices} />}</Presence>
 
       <Presence>{toast && <Snackbar message={toast} onClose={() => setToast(undefined)} />}</Presence>
     </div>

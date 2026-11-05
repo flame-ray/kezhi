@@ -5,6 +5,7 @@ mod phone_calendar;
 mod database;
 mod app_updates;
 mod app_actions;
+mod member_sync;
 
 #[cfg(target_os = "android")]
 use android_login::{
@@ -141,6 +142,12 @@ fn load_local_accounts(
 ) -> Result<Vec<LocalAccountProfile>, String> {
     store.load_accounts()
 }
+
+#[tauri::command]
+fn load_group_schedules(store: tauri::State<'_, ScheduleStore>) -> Result<serde_json::Value, String> { store.load_groups_versioned() }
+
+#[tauri::command]
+fn save_group_schedules(store: tauri::State<'_, ScheduleStore>, state: serde_json::Value, expected_revision: i64) -> Result<i64, String> { store.save_groups(&state, expected_revision) }
 
 #[tauri::command]
 fn save_local_account(
@@ -1231,11 +1238,25 @@ async fn fetch_school_schedule(
 ) -> Result<SchedulePayload, String> {
     let site = school_site(&request.school_id)?;
     let account_id = checked_identifier(&request.account_id, "账号")?;
-    let status = app.state::<AndroidSchoolLogin<tauri::Wry>>().status()?;
-    if status.account_id != account_id || !status.authenticated || status.cookie_header.is_empty() {
-        return Err("登录会话不可用，请重新打开学校登录页".into());
+    if !(2000..=2100).contains(&request.academic_year) || !(1..=2).contains(&request.semester) {
+        return Err("学年或学期无效".into());
     }
-    fetch_schedule_payload(site, &request, status.cookie_header, &status.user_agent).await
+    if let Ok(status) = app.state::<AndroidSchoolLogin<tauri::Wry>>().status() {
+        let same_origin = tauri::Url::parse(&status.current_url).is_ok_and(|url| {
+            url.scheme() == "https" && url.host_str() == Some(site.allowed_host)
+                && url.port_or_known_default() == Some(443) && url.username().is_empty()
+                && url.password().is_none()
+        });
+        if same_origin && status.account_id == account_id && status.authenticated && !status.cookie_header.is_empty() {
+            if let Ok(payload) = fetch_schedule_payload(site, &request, status.cookie_header, &status.user_agent).await {
+                return Ok(payload);
+            }
+        }
+    }
+    // No password leaves the native vault; this fallback uses a fresh isolated
+    // HTTP cookie jar and shares the per-account login throttle with member jobs.
+    let rows = member_sync::fetch_saved_schedule(app, account_id, request.academic_year, request.semester).await?;
+    Ok(SchedulePayload { rows })
 }
 
 #[cfg(target_os = "android")]
@@ -1379,7 +1400,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(android_login::init()).plugin(phone_calendar::init()).plugin(app_actions::init());
+    let builder = builder.plugin(android_login::init()).plugin(phone_calendar::init()).plugin(app_actions::init()).plugin(member_sync::init());
 
     builder
         .setup(|app| {
@@ -1406,6 +1427,10 @@ pub fn run() {
             load_schedule_snapshot,
             save_schedule_snapshot,
             load_local_accounts,
+            load_group_schedules,
+            member_sync::configure_member_sync,
+            member_sync::check_member_sync,
+            save_group_schedules,
             save_local_account,
             save_login_credential,
             login_credential_status,

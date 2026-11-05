@@ -1,0 +1,53 @@
+.student-life-launches { display: flex; gap: 8px; margin: 0 32px 12px; flex-wrap: wrap; }
+.release-available-banner { margin: 0 16px 10px; align-self: flex-start; }
+:root .student-life-launches button { position: relative; flex: 1; min-width: 0; gap: 6px; font-size: 12px; padding-inline: 10px; white-space: nowrap; }
+:root .student-life-launches button svg { flex-shrink: 0; }
+.student-life-launches b { position: absolute; right: 3px; top: -4px; min-width: 18px; padding: 1px 5px; border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: 10px; }
+:root .student-life-launches .manual-schedule-update { color: var(--primary); font-weight: 650; }
+.manual-schedule-update[aria-busy=true] svg { animation: spin 1s linear infinite; }
+@media(prefers-reduced-motion:reduce) { .manual-schedule-update[aria-busy=true] svg { animation: none; } }
+.student-life-dialog { width: min(620px,calc(100vw - 24px)); }
+.student-life-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+.student-life-form { display: flex; flex-direction: column; min-height: 0; overflow: hidden; flex: 1; }
+.student-life-form .student-life-body { flex: 1; }
+.student-life-body .field { min-width: 0; flex: none; }
+.student-life-body :is(input,select,textarea) { width: 100%; min-width: 0; }
+.student-life-body h3 { margin: 0; font-size: 17px; }
+.student-life-body p { margin: 6px 0; line-height: 1.65; overflow-wrap: anywhere; }
+.life-note { font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+.life-empty { padding: 24px 8px; text-align: center; color: var(--muted); }
+.life-empty > svg { width: 36px; height: 36px; margin-bottom: 12px; }
+.life-warning { padding: 14px; border-radius: 18px; background: var(--warning-bg); color: var(--warning-text); font-size: 12px; }
+.assignment-card,.departure-card { padding: 18px; border: 1px solid var(--outline); border-radius: 22px; background: color-mix(in srgb,var(--surface) 76%,transparent); }
+.assignment-card { display: flex; flex-direction: column; gap: 10px; }
+.assignment-card.state-overdue { border-color: var(--error-text); }
+.assignment-card.state-overdue .eyebrow { color: var(--error-text); }
+.assignment-card.state-done { opacity: .7; }
+.assignment-card summary { cursor: pointer; line-height: 1.5; }
+.departure-card { background: linear-gradient(145deg,#ffffff30,transparent),color-mix(in srgb,var(--course-bg) 75%,transparent); }
+.departure-card h3 { margin: 12px 0; font-size: 25px; overflow-wrap: anywhere; }
+.departure-card p > svg { width: 17px; height: 17px; vertical-align: middle; margin-right: 6px; }
+.departure-time { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.life-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.life-actions button { min-height: 44px; }
+.life-filter button[aria-pressed=true] { color: var(--primary); }
+.life-change { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--outline); font-size: 12px; }
+.due-assignments { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 12px; padding: 14px; border-radius: 18px; color: var(--text); background: var(--primary-container); text-align: left; }
+.due-assignments > span { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.due-assignments small { font-size: 11px; overflow-wrap: anywhere; }
+.due-assignments svg { width: 20px; flex-shrink: 0; }
+@media(max-width:760px) {
+  .student-life-launches { margin: 0 12px 10px; gap: 6px; }
+  :root .student-life-launches button { min-height: 44px; font-size: 11px; padding-inline: 7px; }
+  :root .student-life-launches button svg { width: 16px; height: 16px; }
+  .student-life-body { padding: 16px 18px; }
+  .student-life-dialog .dialog-footer { flex-wrap: wrap; gap: 8px; }
+  .student-life-dialog .dialog-footer > span { font-size: 10px; }
+}
+@media(max-width:350px) {
+  :root .student-life-launches button { font-size: 10px; gap: 4px; padding-inline: 5px; }
+  :root .student-life-launches button svg { width: 14px; height: 14px; }
+  .student-life-launches b { min-width: 16px; padding-inline: 3px; }
+}
+:root[data-appearance=solid] :is(.assignment-card,.departure-card) { background: var(--surface); }
+@media print { .student-life-launches { display: none; } }

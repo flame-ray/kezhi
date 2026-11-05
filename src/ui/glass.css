@@ -1,0 +1,261 @@
+/* Kezhi / Clear — the application chrome. Content surfaces remain opaque so
+   course text never competes with a blurred or moving background. */
+:root, :root[data-theme="light"] {
+  --canvas: #f3f4f7;
+  --primary: #295dc4;
+  --primary-dark: #1d49a1;
+  --on-primary: #fff;
+  --primary-container: #e5edfc;
+  --on-primary-container: #244f9e;
+  --text: #20242c;
+  --muted: #666d79;
+  --surface: #fdfdfe;
+  --surface-soft: #f0f2f6;
+  --surface-high: #e9edf3;
+  --outline: #e0e4eb;
+  --outline-strong: #8c94a3;
+  --success-bg: #e6f3ed;
+  --success-text: #26734f;
+  --error-bg: #fbeae9;
+  --error-text: #b23532;
+  --warning-bg: #fbf0da;
+  --warning-text: #7b5b19;
+  --glass-surface: rgba(255, 255, 255, .76);
+  --glass-border: rgba(255, 255, 255, .94);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 8px 32px rgba(38, 49, 75, .065), 0 1px 3px rgba(38, 49, 75, .04);
+  --glass-blur: 18px;
+  --shadow: 0 12px 40px rgba(25, 37, 61, .09), 0 1px 4px rgba(25, 37, 61, .04);
+  --ease-standard: cubic-bezier(.22, .72, .18, 1);
+  --ease-exit: cubic-bezier(.36, 0, .66, 1);
+  --motion-short: 160ms;
+  --motion-medium: 260ms;
+  --motion-long: 360ms;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--canvas);
+}
+:root[data-theme="dark"] {
+  --canvas: #101216;
+  --primary: #a4c3ff;
+  --primary-dark: #c4d8ff;
+  --on-primary: #15274a;
+  --primary-container: #263953;
+  --on-primary-container: #c0d6ff;
+  --text: #eceef3;
+  --muted: #adb4c2;
+  --surface: #1c1f25;
+  --surface-soft: #242830;
+  --surface-high: #303540;
+  --outline: #363b46;
+  --outline-strong: #8b94a5;
+  --success-bg: #203a30;
+  --success-text: #9fd9b9;
+  --error-bg: #42292c;
+  --error-text: #ffb3ad;
+  --warning-bg: #3c3425;
+  --warning-text: #ead09a;
+  --glass-surface: rgba(33, 37, 45, .82);
+  --glass-border: rgba(202, 216, 241, .14);
+  --glass-shadow: inset 0 1px 0 rgba(234, 241, 255, .07), 0 8px 32px rgba(0, 0, 0, .22), 0 1px 3px rgba(0, 0, 0, .15);
+  --shadow: 0 12px 40px rgba(0, 0, 0, .3);
+}
+
+:root[data-theme] .app-shell, :root .app-shell {
+  grid-template-columns: 224px minmax(0, 1fr);
+  background: radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--primary) 7%, transparent), transparent 48%), var(--canvas);
+  color: var(--text);
+}
+:root[data-theme] .main-area, :root[data-theme] .topbar { background: transparent; }
+:root .main-area { padding-top: 2px; }
+:root .topbar { align-items: center; gap: 20px; padding: 32px 32px 24px; }
+.topbar-heading { min-width: 0; }
+:root .breadcrumb { gap: 8px; margin-bottom: 8px; font-size: 11px; font-weight: 500; letter-spacing: .025em; }
+:root .breadcrumb i { width: 3px; height: 3px; background: var(--outline-strong); }
+:root .title-row { gap: 10px; }
+:root .title-row h1 { font-size: 30px; line-height: 1.25; letter-spacing: -.055em; font-weight: 650; }
+:root .term-status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; color: var(--muted); background: transparent; font-size: 10px; font-weight: 500; white-space: nowrap; }
+.term-status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--success-text); }
+.term-status.waiting::before { background: var(--outline-strong); }
+:root .top-actions { align-items: center; gap: 8px; flex: 0 0 auto; }
+
+/* The same controls and focus semantics, with calmer hierarchy and feedback. */
+:root :is(.soft-button, .cancel-button, .secondary-button, .today-button, .preset-button) {
+  min-height: 44px; padding-inline: 17px; border-radius: 15px;
+  color: var(--text); background: var(--surface-soft); font-weight: 550; font-size: 13px;
+}
+:root .primary-button {
+  min-height: 44px; padding-inline: 20px; border-radius: 15px;
+  color: var(--on-primary); background: var(--primary); font-size: 13px; font-weight: 600;
+  box-shadow: inset 0 1px 0 #ffffff28, 0 4px 12px color-mix(in srgb, var(--primary) 13%, transparent);
+}
+:root .icon-button { width: 44px; height: 44px; color: var(--muted); border-radius: 14px; }
+:root .danger-button { min-height: 44px; border-radius: 15px; }
+:root .soft-button svg, :root .primary-button svg { width: 18px; height: 18px; }
+:root .top-actions :is(.soft-button, .primary-button) { height: 44px; }
+:root .top-actions :is(.import-action, .theme-toggle) {
+  border: 1px solid var(--glass-border); background: var(--glass-surface); box-shadow: var(--glass-shadow);
+}
+:root .top-actions .import-action { color: var(--primary); }
+:root .top-actions .theme-toggle { width: 44px; padding: 0; border-radius: 50%; color: var(--muted); }
+:root .top-actions .theme-toggle span { display: none; }
+:root .top-actions :is(.sync-action, .export-action) { background: transparent; color: var(--muted); }
+:root :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+:root :is(.soft-button, .primary-button, .cancel-button, .icon-button):active:not(:disabled) { transform: scale(.96); }
+:root .touch-ripple { opacity: .065; }
+@media (hover:hover) and (pointer:fine) {
+  :root :is(.soft-button, .cancel-button, .icon-button):hover:not(:disabled) { background: var(--surface-high); }
+  :root .primary-button:hover:not(:disabled) { background: var(--primary-dark); }
+}
+
+/* Desktop navigation is a quiet translucent sidebar; mobile becomes an island. */
+:root[data-theme] .sidebar, :root .sidebar {
+  padding: 30px 16px 20px; gap: 28px; align-items: stretch;
+  border: 0; border-right: 1px solid var(--glass-border);
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+}
+:root .brand { gap: 12px; padding: 0 12px 22px; }
+:root .brand-mark { width: 40px; height: 40px; border-radius: 13px; background: var(--primary-container); box-shadow: inset 0 1px 0 #ffffff70; }
+:root .brand-mark i:nth-child(1) { background: var(--primary); }
+:root .brand-mark i:nth-child(2) { background: #7a9bdd; }
+:root .brand-mark i:nth-child(3) { background: #adc4ed; }
+:root .brand-copy strong { font-size: 22px; font-weight: 650; letter-spacing: .04em; }
+:root .brand-copy small { color: var(--muted); font-size: 8px; letter-spacing: .22em; }
+.navigation-caption { margin: -14px 14px -16px; color: var(--muted); font-size: 10px; letter-spacing: .08em; }
+:root .nav-list { gap: 6px; }
+:root .nav-item { width: 100%; min-height: 48px; padding: 0 16px; gap: 12px; border-radius: 15px; font-size: 13px; font-weight: 500; }
+:root .nav-item svg { width: 20px; height: 20px; stroke-width: 1.7; }
+:root[data-theme] .nav-item.active, :root .nav-item.active { color: var(--primary); background: var(--primary-container); box-shadow: inset 0 1px 0 #ffffff1a; font-weight: 650; }
+:root .secondary { padding-top: 18px; border-color: var(--outline); }
+:root .account-card { padding: 12px; border: 1px solid var(--outline); border-radius: 18px; background: transparent; }
+:root .account-card .avatar { width: 32px; height: 32px; font-size: 12px; color: var(--primary); background: var(--primary-container); }
+:root .account-copy strong { font-size: 12px; font-weight: 550; }
+:root .account-copy small { font-size: 10px; }
+@media (min-width:761px) {
+  :root .primary-navigation .mobile-nav-item { display: none; }
+}
+
+/* A single frosted toolbar, separated from the solid reading surface. */
+:root .calendar-toolbar {
+  min-width: 0; margin: 0 32px 18px; padding: 6px;
+  border: 1px solid var(--glass-border); border-radius: 23px;
+  background: var(--glass-surface); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+}
+:root .week-control, :root .view-options { gap: 4px; min-width: 0; }
+:root .calendar-toolbar .today-button { background: var(--surface); border: 1px solid var(--outline); color: var(--text); border-radius: 16px; box-shadow: 0 2px 6px #16244505; }
+:root .week-date { min-height: 44px; gap: 8px; padding-inline: 12px; color: var(--text); }
+:root .week-date strong { font-size: 14px; font-weight: 600; }
+:root .week-date span { font-size: 11px; }
+:root .calendar-toolbar :is(.preset-button, .groups-launch) { background: transparent; box-shadow: none; font-size: 12px; padding-inline: 12px; }
+:root .calendar-toolbar .groups-launch { color: var(--primary); }
+:root .segmented { padding: 3px; background: var(--surface-high); border-radius: 14px; }
+:root .segmented button { height: 34px; color: var(--muted); border-radius: 11px; font-size: 12px; }
+:root .segmented button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 5px #0000000d; }
+:root .workspace { padding: 0 32px 24px; gap: 20px; }
+:root :is(.calendar-panel, .today-panel, .detail-panel) { border: 1px solid var(--outline); box-shadow: 0 2px 8px #1b273b03; border-radius: 26px; }
+:root .today-view-stage { padding: 0 32px 24px; }
+:root .today-workspace { padding: 0; }
+:root .calendar-hint { padding-inline: 16px; height: 34px; background: var(--surface); border-color: var(--outline); font-size: 10px; color: var(--muted); }
+:root .hint-dot { background: var(--primary); width: 4px; height: 4px; flex-shrink: 0; }
+:root .material-snackbar { border: 1px solid var(--glass-border); border-radius: 20px; color: var(--text); background: var(--surface); box-shadow: var(--shadow); }
+
+@media (min-width:761px) and (max-width:1280px) {
+  :root .app-shell { grid-template-columns: 84px minmax(0, 1fr); }
+  :root .sidebar { align-items: center; padding-inline: 12px; }
+  :root .brand { padding: 0 0 16px; }
+  .navigation-caption { display: none; }
+  :root .nav-item { width: 54px; padding: 0; justify-content: center; }
+  :root .account-card { padding: 10px; }
+  :root .workspace { grid-template-columns: minmax(0, 1fr) 260px; gap: 14px; padding-inline: 22px; }
+  :root .topbar { padding-inline: 22px; }
+  :root .calendar-toolbar { margin-inline: 22px; }
+  :root .today-view-stage { padding-inline: 22px; }
+  :root .week-date span { display: none; }
+}
+@media (max-width:760px) {
+  :root .app-shell { height: 100dvh; padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  :root .main-area { padding: 0; }
+  :root .topbar { padding: calc(18px + env(safe-area-inset-top)) 20px 18px; gap: 10px; }
+  :root .breadcrumb { margin-bottom: 6px; font-size: 10px; }
+  :root .title-row { gap: 7px; flex-wrap: wrap; }
+  :root .title-row h1 { font-size: 26px; letter-spacing: -.045em; }
+  :root .term-status { font-size: 9px; }
+  :root .top-actions { gap: 6px; }
+  :root .top-actions :is(.soft-button, .primary-button) { height: 44px; min-height: 44px; padding-inline: 12px; border-radius: 16px; font-size: 12px; }
+  :root .top-actions .theme-toggle { display: none; }
+  :root .top-actions .create-action { width: 44px; padding: 0; background: var(--primary); color: var(--on-primary); border-radius: 50%; box-shadow: inset 0 1px 0 #ffffff30, 0 3px 10px color-mix(in srgb, var(--primary) 16%, transparent); }
+  :root .top-actions .create-action svg { width: 21px; height: 21px; }
+  :root .top-actions .import-action { background: var(--glass-surface); color: var(--primary); }
+  :root .topbar:not(:has(.import-action)) .theme-toggle { display: inline-grid; place-items: center; }
+  :root .calendar-toolbar { margin: 0 12px 12px; padding: 4px; border-radius: 20px; }
+  :root .calendar-toolbar .icon-button { width: 40px; height: 44px; }
+  :root .calendar-toolbar .today-button { padding-inline: 10px; min-height: 40px; height: 40px; border-radius: 14px; font-size: 11px; }
+  :root .week-control, :root .view-options { gap: 0; }
+  :root .week-date { padding: 4px 7px; min-height: 44px; margin-left: 0; }
+  :root .week-date strong { font-size: 12px; }
+  :root .calendar-toolbar .groups-launch { min-height: 44px; padding-inline: 8px; gap: 4px; font-size: 11px; }
+  :root .calendar-toolbar .groups-launch svg { width: 16px; }
+  :root .calendar-toolbar .preset-button { width: 40px; min-height: 44px; padding: 0; color: var(--muted); }
+  :root .workspace { padding: 0 8px 4px; }
+  :root .calendar-panel { height: 100%; border-radius: 23px; }
+  :root .today-view-stage { padding: 0 8px 4px; }
+  :root .today-workspace { padding: 0; }
+  :root .calendar-hint { min-height: 30px; height: auto; padding: 7px 10px; gap: 6px; line-height: 1.5; font-size: 9px; }
+  :root[data-theme] .sidebar, :root .sidebar {
+    display: block; left: 16px; right: 16px; bottom: calc(10px + env(safe-area-inset-bottom));
+    height: 68px; padding: 4px; border: 1px solid var(--glass-border); border-radius: 26px;
+    background: linear-gradient(150deg, #ffffff14, #ffffff00 60%), var(--glass-surface);
+    box-shadow: var(--glass-shadow), 0 4px 16px #182b4210;
+  }
+  .navigation-caption { display: none; }
+  :root .sidebar > :is(.brand, .navigation-caption, .sidebar-spacer, .secondary, .account-card) { display: none; }
+  :root .primary-navigation { gap: 0; height: 58px; }
+  :root .nav-item { min-width: 0; min-height: 58px; height: 58px; padding: 7px 2px 5px; gap: 5px; border-radius: 20px; font-size: 10px; color: var(--muted); }
+  :root .nav-item svg { width: 21px; height: 21px; stroke-width: 1.8; }
+  :root .nav-item span { line-height: 1.2; }
+  :root[data-theme] .primary-navigation .nav-item.active, :root .primary-navigation .nav-item.active { background: transparent; color: var(--primary); box-shadow: none; }
+  :root .navigation-indicator {
+    top: 0; height: 58px; width: var(--nav-indicator-width, 60px); border-radius: 20px;
+    background: linear-gradient(155deg, #ffffff50, transparent 70%), var(--primary-container);
+    box-shadow: inset 0 1px 0 #ffffff70, inset 0 -1px 0 #15203808, 0 2px 5px #17264108;
+  }
+  :root[data-theme="dark"] .navigation-indicator { background: var(--primary-container); box-shadow: inset 0 1px 0 #ffffff14; }
+  :root .material-snackbar { bottom: calc(90px + env(safe-area-inset-bottom)); }
+}
+@media (max-width:360px) {
+  :root .topbar { padding-inline: 16px; }
+  :root .title-row h1 { font-size: 24px; }
+  :root .term-status { display: none; }
+  :root .top-actions { gap: 5px; }
+  :root .calendar-toolbar { margin-inline: 8px; }
+  :root .week-date { padding-inline: 4px; }
+  :root .calendar-toolbar .groups-launch { padding-inline: 6px; }
+  :root .calendar-toolbar .preset-button { width: 36px; }
+  :root[data-theme] .sidebar { left: 12px; right: 12px; }
+}
+
+/* Avoid nested live blur. Solid mode also serves as the platform/accessibility
+   fallback. Tokens are shared by dialogs, so the preference is app-wide. */
+:root[data-appearance="solid"] { --glass-blur: 0px; --glass-surface: var(--surface); --glass-border: var(--outline); --glass-shadow: 0 1px 3px #15203805; }
+:root[data-appearance="solid"] :is(.sidebar, .calendar-toolbar, .material-dialog) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --glass-surface: var(--surface); --glass-border: var(--outline); }
+}
+@media (prefers-reduced-transparency:reduce), (prefers-contrast:more), (forced-colors:active) {
+  :root { --glass-surface: var(--surface); --glass-border: var(--outline); --glass-blur: 0px; }
+  :root :is(.sidebar, .calendar-toolbar, .material-dialog) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root :is(.nav-item, .soft-button, .primary-button, .icon-button):active { transform: none; }
+}
+@media print {
+  :root, :root[data-theme] { --text: #20242c; --muted: #666d79; --surface: #fff; --surface-soft: #fff; --outline: #d9dde4; }
+  :root .app-shell { display: block; height: auto; padding: 0; background: white; }
+  :root :is(.sidebar, .topbar, .calendar-toolbar, .detail-panel, .calendar-hint) { display: none !important; }
+  :root .main-area { display: block; height: auto; padding: 0; overflow: visible; }
+  :root .workspace { display: block; padding: 0; }
+  :root .calendar-panel { border: 0; box-shadow: none; border-radius: 0; }
+}

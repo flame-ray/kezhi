@@ -29,6 +29,8 @@ pub(crate) struct ScheduleSnapshot {
     pub course_exceptions: Vec<serde_json::Value>,
     #[serde(default)]
     pub import_backup: Option<serde_json::Value>,
+    #[serde(default)]
+    pub student_life: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -99,6 +101,43 @@ pub(crate) struct ScheduleStore {
 }
 
 impl ScheduleStore {
+    #[cfg(test)]
+    pub(crate) fn load_groups(&self) -> Result<Option<serde_json::Value>, String> {
+        let connection = self.connection.lock().map_err(|_| "多人课表数据库锁不可用".to_string())?;
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS group_schedules (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), payload TEXT NOT NULL)").map_err(database_error)?;
+        let data: Option<String> = connection.query_row("SELECT payload FROM group_schedules WHERE singleton = 1", [], |row| row.get(0)).optional().map_err(database_error)?;
+        data.map(|text| serde_json::from_str(&text).map_err(|_| "多人课表数据损坏，请勿覆盖原数据".to_string())).transpose()
+    }
+
+    pub(crate) fn load_groups_versioned(&self) -> Result<serde_json::Value, String> {
+        let mut connection = self.connection.lock().map_err(|_| "多人课表数据库锁不可用".to_string())?;
+        let tx = connection.transaction().map_err(database_error)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS group_schedules (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS group_revision (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), revision INTEGER NOT NULL); INSERT OR IGNORE INTO group_revision VALUES (1, 0);").map_err(database_error)?;
+        let revision: i64 = tx.query_row("SELECT revision FROM group_revision WHERE singleton=1", [], |r| r.get(0)).map_err(database_error)?;
+        let data: Option<String> = tx.query_row("SELECT payload FROM group_schedules WHERE singleton=1", [], |r| r.get(0)).optional().map_err(database_error)?;
+        let state = data.map(|s| serde_json::from_str::<serde_json::Value>(&s).map_err(|_| "多人课表数据损坏，请勿覆盖原数据".to_string())).transpose()?;
+        tx.commit().map_err(database_error)?;
+        Ok(serde_json::json!({"state": state, "revision": revision}))
+    }
+
+    pub(crate) fn save_groups(&self, value: &serde_json::Value, expected_revision: i64) -> Result<i64, String> {
+        if value.get("version").and_then(|v| v.as_u64()) != Some(1)
+            || !value.get("groups").and_then(|v| v.as_array()).is_some_and(|g| g.len() <= 20)
+            || !value.get("activities").and_then(|v| v.as_array()).is_some_and(|a| a.len() <= 200) {
+            return Err("多人课表格式无效".into());
+        }
+        let data = serde_json::to_string(value).map_err(|e| e.to_string())?;
+        if data.len() > 16 * 1024 * 1024 { return Err("多人课表超过 16 MB".into()); }
+        let mut connection = self.connection.lock().map_err(|_| "多人课表数据库锁不可用".to_string())?;
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(database_error)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS group_schedules (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), payload TEXT NOT NULL); CREATE TABLE IF NOT EXISTS group_revision (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), revision INTEGER NOT NULL); INSERT OR IGNORE INTO group_revision VALUES (1, 0);").map_err(database_error)?;
+        let changed = tx.execute("UPDATE group_revision SET revision=revision+1 WHERE singleton=1 AND revision=?1", params![expected_revision]).map_err(database_error)?;
+        if changed != 1 { return Err("GROUP_REVISION_CONFLICT".into()); }
+        tx.execute("INSERT INTO group_schedules(singleton, payload) VALUES(1, ?1) ON CONFLICT(singleton) DO UPDATE SET payload=excluded.payload", params![data]).map_err(database_error)?;
+        tx.commit().map_err(database_error)?;
+        Ok(expected_revision + 1)
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self, String> {
         let connection = Connection::open(path).map_err(database_error)?;
         Self::from_connection(connection)
@@ -132,6 +171,7 @@ impl ScheduleStore {
         let exceptions_json = serde_json::to_string(&snapshot.course_exceptions).map_err(|error| error.to_string())?;
         let backup_json = serde_json::to_string(&snapshot.import_backup).map_err(|error| error.to_string())?;
         let exams_json = serde_json::to_string(&snapshot.exams).map_err(|error| error.to_string())?;
+        let student_life_json = serde_json::to_string(&snapshot.student_life).map_err(|error| error.to_string())?;
         let mut connection = self
             .connection
             .lock()
@@ -143,8 +183,8 @@ impl ScheduleStore {
                 "INSERT INTO schedule_state (
                     singleton, active_preset_id, school_name, school_id, account_id,
                     academic_year, semester, student_grade, term_starts_on, teaching_starts_on, last_sync_at, reminders_enabled, default_reminder_minutes,
-                    selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json
-                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                    selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json, student_life_json
+                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
                  ON CONFLICT(singleton) DO UPDATE SET
                     active_preset_id = excluded.active_preset_id,
                     school_name = excluded.school_name,
@@ -162,7 +202,8 @@ impl ScheduleStore {
                     grades_json = excluded.grades_json,
                     course_exceptions_json = excluded.course_exceptions_json,
                     import_backup_json = excluded.import_backup_json,
-                    exams_json = excluded.exams_json",
+                    exams_json = excluded.exams_json,
+                    student_life_json = excluded.student_life_json",
                 params![
                     snapshot.active_preset_id,
                     snapshot.school_name,
@@ -181,6 +222,7 @@ impl ScheduleStore {
                     exceptions_json,
                     backup_json,
                     exams_json,
+                    student_life_json,
                 ],
             )
             .map_err(database_error)?;
@@ -373,9 +415,10 @@ fn migrate_schema(connection: &Connection) -> Result<(), String> {
     add_column_if_missing(connection, "schedule_state", "course_exceptions_json", "TEXT NOT NULL DEFAULT '[]'")?;
     add_column_if_missing(connection, "schedule_state", "import_backup_json", "TEXT NOT NULL DEFAULT 'null'")?;
     add_column_if_missing(connection, "schedule_state", "exams_json", "TEXT NOT NULL DEFAULT '[]'")?;
+    add_column_if_missing(connection, "schedule_state", "student_life_json", "TEXT NOT NULL DEFAULT 'null'")?;
     connection
         .execute(
-            "UPDATE schema_meta SET value = '9' WHERE key = 'schema_version'",
+            "UPDATE schema_meta SET value = '10' WHERE key = 'schema_version'",
             [],
         )
         .map_err(database_error)?;
@@ -402,7 +445,7 @@ fn add_column_if_missing(
 fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, String> {
     let state = connection
         .query_row(
-            "SELECT active_preset_id, school_name, school_id, account_id, academic_year, semester, student_grade, term_starts_on, teaching_starts_on, last_sync_at, reminders_enabled, default_reminder_minutes, selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json
+            "SELECT active_preset_id, school_name, school_id, account_id, academic_year, semester, student_grade, term_starts_on, teaching_starts_on, last_sync_at, reminders_enabled, default_reminder_minutes, selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json, student_life_json
              FROM schedule_state WHERE singleton = 1",
             [],
             |row| {
@@ -424,6 +467,7 @@ fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, St
                     row.get::<_, String>(14)?,
                     row.get::<_, String>(15)?,
                     row.get::<_, String>(16)?,
+                    row.get::<_, String>(17)?,
                 ))
             },
         )
@@ -447,6 +491,7 @@ fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, St
         exceptions_json,
         backup_json,
         exams_json,
+        student_life_json,
     )) = state
     else {
         return Ok(None);
@@ -578,6 +623,8 @@ fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, St
             .map_err(|_| "本地数据库中的单次调课数据已损坏".to_string())?,
         import_backup: serde_json::from_str(&backup_json)
             .map_err(|_| "本地数据库中的恢复点已损坏".to_string())?,
+        student_life: serde_json::from_str(&student_life_json)
+            .map_err(|_| "本地数据库中的学习安排已损坏".to_string())?,
     };
     validate_snapshot(&snapshot)?;
     Ok(Some(snapshot))
@@ -590,6 +637,24 @@ fn valid_exam_time(value: &str) -> bool {
 }
 
 fn validate_snapshot(snapshot: &ScheduleSnapshot) -> Result<(), String> {
+    if let Some(life) = &snapshot.student_life {
+        if !life.is_object() || serde_json::to_vec(life).map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
+            return Err("学习安排数据无效或超过 8 MB".into());
+        }
+        let tasks = life.get("assignments").and_then(serde_json::Value::as_array).ok_or("作业列表无效")?;
+        if tasks.len() > 1000 { return Err("作业超过 1000 条".into()); }
+        let mut ids = HashSet::new();
+        for task in tasks {
+            let text = |key| task.get(key).and_then(serde_json::Value::as_str).unwrap_or("");
+            let due = text("dueAt");
+            if !task.is_object() || text("id").is_empty() || text("id").len() > 120 || !ids.insert(text("id"))
+                || text("title").trim().is_empty() || text("title").chars().count() > 120 || text("note").chars().count() > 4000
+                || due.len() != 16 || due.as_bytes()[10] != b'T' || !due.is_ascii() || !valid_date_key(&due[..10]) || !valid_exam_time(&due[11..])
+                || !matches!(task.get("reminderMinutes").and_then(serde_json::Value::as_i64), Some(0 | 15 | 60 | 1440)) {
+                return Err("作业内容或截止时间无效".into());
+            }
+        }
+    }
     if snapshot.exams.len() > 1000 { return Err("考试记录超过 1000 条".into()); }
     let mut exam_ids = HashSet::new();
     for exam in &snapshot.exams {
@@ -923,6 +988,30 @@ CREATE TABLE IF NOT EXISTS local_accounts (
 mod tests {
     use super::*;
 
+    #[test]
+    fn member_groups_never_replace_the_main_schedule() {
+        let store = ScheduleStore::from_connection(Connection::open_in_memory().unwrap()).unwrap();
+        let main = sample_snapshot();
+        store.save(&main).unwrap();
+        assert!(store.load_groups().unwrap().is_none());
+        let groups = serde_json::json!({ "version": 1, "groups": [{"id":"g", "name":"宿舍", "members":[]}], "activities": [] });
+        assert_eq!(store.save_groups(&groups, 0).unwrap(), 1);
+        assert_eq!(store.save_groups(&groups, 0).unwrap_err(), "GROUP_REVISION_CONFLICT");
+        assert_eq!(store.load_groups_versioned().unwrap()["revision"], 1);
+        assert_eq!(store.load_groups().unwrap(), Some(groups.clone()));
+        assert_eq!(store.load().unwrap(), Some(main));
+        assert!(store.save_groups(&serde_json::json!({"version": 2}), 1).is_err());
+        assert_eq!(store.load_groups().unwrap(), Some(groups));
+    }
+
+    #[test]
+    fn corrupt_group_data_is_not_returned_as_an_empty_group() {
+        let store = ScheduleStore::from_connection(Connection::open_in_memory().unwrap()).unwrap();
+        store.save_groups(&serde_json::json!({"version":1,"groups":[],"activities":[]}), 0).unwrap();
+        store.connection.lock().unwrap().execute("UPDATE group_schedules SET payload = 'broken-json'", []).unwrap();
+        assert!(store.load_groups().is_err());
+    }
+
     fn sample_snapshot() -> ScheduleSnapshot {
         ScheduleSnapshot {
             courses: vec![CourseMeeting {
@@ -975,6 +1064,7 @@ mod tests {
             selection_assistant: serde_json::json!({"portalUrl": "https://jw.example.edu.cn/"}),
             course_exceptions: vec![serde_json::json!({"courseId":"course-1", "originalDate":"2026-09-21", "kind":"cancel"})],
             import_backup: None,
+            student_life: None,
             exams: vec![],
             grades: vec![
                 serde_json::json!({"id": "grade-1", "courseName": "高等数学", "score": "92"}),
@@ -992,6 +1082,32 @@ mod tests {
         let snapshot = sample_snapshot();
         store.save(&snapshot).unwrap();
         assert_eq!(store.load().unwrap(), Some(snapshot));
+    }
+
+    #[test]
+    fn student_life_round_trip_and_reject_invalid_without_overwrite() {
+        let store = memory_store();
+        let mut original = sample_snapshot();
+        original.student_life = Some(serde_json::json!({"assignments":[{"id":"task-1","title":"习题","courseTitle":"数学","dueAt":"2026-10-20T19:00","note":"带作业本","reminderMinutes":60}],"updates":{"scope":"test","history":[]}}));
+        store.save(&original).unwrap();
+        assert_eq!(store.load().unwrap(), Some(original.clone()));
+        for due in ["2026-02-30T19:00", "2026-10-20T25:00", "坏时间", "2026-10-20"] {
+            let mut bad = original.clone();
+            bad.student_life.as_mut().unwrap()["assignments"][0]["dueAt"] = serde_json::json!(due);
+            assert!(store.save(&bad).is_err());
+            assert_eq!(store.load().unwrap(), Some(original.clone()));
+        }
+    }
+
+    #[test]
+    fn schema_nine_migrates_student_life_without_losing_existing_schedule() {
+        let store = memory_store();
+        let snapshot = sample_snapshot();
+        store.save(&snapshot).unwrap();
+        let connection = store.connection.into_inner().unwrap();
+        connection.execute_batch("ALTER TABLE schedule_state DROP COLUMN student_life_json; UPDATE schema_meta SET value = '9' WHERE key = 'schema_version';").unwrap();
+        let upgraded = ScheduleStore::from_connection(connection).unwrap();
+        assert_eq!(upgraded.load().unwrap(), Some(snapshot));
     }
 
     fn sample_exam() -> serde_json::Value {
@@ -1054,7 +1170,7 @@ mod tests {
         let reopened = ScheduleStore::from_connection(connection).unwrap();
         assert_eq!(reopened.load().unwrap(), Some(original));
         let db = reopened.connection.lock().unwrap();
-        assert_eq!(db.query_row("SELECT value FROM schema_meta WHERE key = 'schema_version'", [], |row| row.get::<_, String>(0)).unwrap(), "9");
+        assert_eq!(db.query_row("SELECT value FROM schema_meta WHERE key = 'schema_version'", [], |row| row.get::<_, String>(0)).unwrap(), "10");
     }
 
     #[test]

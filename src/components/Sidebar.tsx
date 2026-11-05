@@ -29,6 +29,7 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
         <span className="brand-copy"><strong>课织</strong><small>KEZHI</small></span>
       </div>
 
+      <span className="navigation-caption" aria-hidden="true">你的校园日常</span>
       <nav ref={navigationRef} className="nav-list primary-navigation" aria-label="主导航">
         <NavigationIndicator active={active} container={navigationRef} />
         {primaryItems.map(([label, icon]) => (
@@ -36,6 +37,8 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
             className={`nav-item ${active === label ? "active" : ""}`}
             key={label}
             aria-current={active === label ? "page" : undefined}
+            aria-label={label}
+            title={label}
             onClick={() => onNavigate(label)}
           >
             <Icon name={icon} />
@@ -45,6 +48,7 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
         <button
           className={`nav-item mobile-nav-item ${active === "设置" ? "active" : ""}`}
           aria-current={active === "设置" ? "page" : undefined}
+          aria-label="设置"
           onClick={() => onNavigate("设置")}
         >
           <Icon name="settings" />
@@ -55,7 +59,7 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
       <div className="sidebar-spacer" />
       <nav className="nav-list secondary" aria-label="辅助导航">
         {secondaryItems.map(([label, icon]) => (
-          <button className="nav-item" key={label} onClick={() => onNavigate(label)}>
+          <button className="nav-item" key={label} aria-label={label} title={label} onClick={() => onNavigate(label)}>
             <Icon name={icon} />
             <span>{label}</span>
           </button>

@@ -24,3 +24,5 @@
 -keep class app.kezhi.android.SchoolLoginOpenArgs { *; }
 -keep class app.kezhi.android.AppActionsPlugin { *; }
 -keep class app.kezhi.android.CourseWidgetArgs { *; }
+-keep class app.kezhi.android.MemberSyncPlugin { *; }
+-keep class app.kezhi.android.MemberSyncArgs { *; }

@@ -253,7 +253,7 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   return (
     <div
       ref={viewportRef}
-      className="week-swipe-viewport"
+      className="week-swipe-viewport calendar-glass-view"
       onPointerDown={beginSwipe}
       onPointerMove={moveSwipe}
       onPointerUp={finishSwipe}
@@ -403,6 +403,18 @@ const CalendarGrid = memo(function CalendarGrid({ today, view, preset, selectedI
             type="button"
             draggable={interactive && !multiple && !meeting.occurrence}
             aria-haspopup={multiple ? "dialog" : undefined}
+            aria-label={[
+              meeting.title,
+              meeting.location || "教室待定",
+              meeting.teacher,
+              `${dayNames[meeting.day - 1]}第 ${meeting.startPeriod} 至 ${meeting.endPeriod} 节`,
+              weekPattern,
+              inactive ? "非本周" : beforeTeaching ? "未开课" : "",
+              meeting.status === "cancelled" ? (meeting.occurrence?.kind === "move" ? "本次已调走" : "本次停课") : "",
+              meeting.status === "changed" ? (meeting.occurrence ? "仅本次调课" : "本地已修改") : "",
+              !meeting.occurrence && meeting.note,
+              multiple ? `此时段共 ${group.entries.length} 门课程` : "",
+            ].filter(Boolean).join("，")}
             tabIndex={interactive ? 0 : -1}
             className={`course-card color-${meeting.color} ${selectedId === meeting.id ? "selected" : ""} ${meeting.status === "changed" ? "changed" : ""} ${meeting.status === "cancelled" ? "occurrence-cancelled" : ""} ${inactive ? "not-this-week" : ""} ${beforeTeaching ? "before-teaching" : ""}`}
             style={{
@@ -420,7 +432,7 @@ const CalendarGrid = memo(function CalendarGrid({ today, view, preset, selectedI
             {multiple && <span className="course-stack-count">共 {group.entries.length} 门 ›</span>}
             <span className="course-title">{meeting.title}</span>
             {multiple && (meeting.startPeriod !== group.startPeriod || meeting.endPeriod !== group.endPeriod) && <span className="course-stack-period">第{meeting.startPeriod}–{meeting.endPeriod}节</span>}
-            <span className="course-meta"><Icon name="location" />{meeting.location}</span>
+            <span className="course-meta"><Icon name="location" />{meeting.location || "教室待定"}</span>
             {span > 1 && <span className="course-teacher">{meeting.teacher}</span>}
             {meeting.note && !meeting.occurrence && <span className="course-badge">{meeting.note}</span>}
             {(weekPattern || inactive || beforeTeaching) && <span className="course-week-pattern">{[weekPattern, inactive ? "非本周" : beforeTeaching ? "未开课" : ""].filter(Boolean).join(" · ")}</span>}

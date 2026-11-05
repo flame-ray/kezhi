@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { version } from '../../package.json';
+import { getRuntimeCapabilities } from '../platform/runtime';
+import { checkRelease } from '../platform/updates';
+import { isNewerVersion, type ReleaseInfo } from './releases';
+import { parseReleaseCheckPreferences, RELEASE_CHECK_STORAGE_KEY, shouldAutomaticallyCheck, type ReleaseCheckPreferences } from './releaseCheckPolicy';
+
+export interface ReleaseCheckState {
+  available: boolean;
+  enabled: boolean;
+  setEnabled: (enabled: boolean) => void;
+  checking: boolean;
+  lastCheckedAt?: string;
+  error?: string;
+  newRelease?: ReleaseInfo;
+  checkNow: (signal?: AbortSignal) => Promise<ReleaseInfo>;
+}
+function loadPreferences(): ReleaseCheckPreferences {
+  try {
+    const raw = localStorage.getItem(RELEASE_CHECK_STORAGE_KEY);
+    return parseReleaseCheckPreferences(raw && raw.length < 100000 ? JSON.parse(raw) : undefined);
+  } catch { return { enabled: true }; }
+}
+function abortError() { return new DOMException('检查已取消', 'AbortError'); }
+
+/** Metadata only. Never downloads, installs, prompts for permissions, or runs in background. */
+export function useReleaseCheck(): ReleaseCheckState {
+  const { platform } = getRuntimeCapabilities();
+  const available = platform === 'android';
+  const [preferences, setPreferences] = useState(loadPreferences);
+  const preferencesRef = useRef(preferences);
+  const [checking, setChecking] = useState(false);
+  const active = useRef<{ controller: AbortController; automatic: boolean } | undefined>(undefined);
+  const mounted = useRef(true);
+  const save = useCallback((update: (previous: ReleaseCheckPreferences) => ReleaseCheckPreferences) => {
+    const next = update(preferencesRef.current);
+    preferencesRef.current = next;
+    setPreferences(next);
+    try { localStorage.setItem(RELEASE_CHECK_STORAGE_KEY, JSON.stringify(next)); } catch { /* Keep a working in-memory check even when local storage is unavailable. */ }
+  }, []);
+
+  const run = useCallback(async (automatic: boolean, signal?: AbortSignal): Promise<ReleaseInfo> => {
+    if (signal?.aborted) throw abortError();
+    active.current?.controller.abort();
+    const controller = new AbortController();
+    const request = { controller, automatic };
+    active.current = request;
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    setChecking(true);
+    if (automatic) save(old => ({ ...old, lastAttemptAt: new Date().toISOString() }));
+    try {
+      const release = await checkRelease(controller.signal);
+      if (!mounted.current || controller.signal.aborted || active.current !== request) throw abortError();
+      const checkedAt = new Date().toISOString();
+      save(old => ({ ...old, lastAttemptAt: checkedAt, lastSuccessAt: checkedAt, latest: release, error: undefined }));
+      return release;
+    } catch (cause) {
+      if (mounted.current && !controller.signal.aborted && active.current === request) {
+        const error = cause instanceof Error ? cause.name === 'AbortError' ? '连接超时，请稍后重试' : cause.message : String(cause);
+        save(old => ({ ...old, lastAttemptAt: new Date().toISOString(), error: error.slice(0, 500) }));
+      }
+      throw cause;
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      if (active.current === request) { active.current = undefined; if (mounted.current) setChecking(false); }
+    }
+  }, [save]);
+  const checkNow = useCallback((signal?: AbortSignal) => run(false, signal), [run]);
+  const setEnabled = useCallback((enabled: boolean) => {
+    if (!available) return;
+    if (!enabled && active.current?.automatic) active.current.controller.abort();
+    save(old => ({ ...old, enabled }));
+  }, [available, save]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; active.current?.controller.abort(); };
+  }, []);
+  useEffect(() => {
+    if (!available || !preferences.enabled) return;
+    const check = () => {
+      if (document.visibilityState !== 'visible' || active.current || !shouldAutomaticallyCheck(platform, preferencesRef.current)) return;
+      void run(true).catch(() => undefined); // Automatic errors belong in the update screen, not a blocking toast.
+    };
+    const visibility = () => {
+      if (document.visibilityState === 'visible') check();
+      else if (active.current?.automatic) active.current.controller.abort();
+    };
+    const initial = window.setTimeout(check, 2500);
+    const interval = window.setInterval(check, 15 * 60 * 1000);
+    document.addEventListener('visibilitychange', visibility);
+    return () => { window.clearTimeout(initial); window.clearInterval(interval); document.removeEventListener('visibilitychange', visibility); if (active.current?.automatic) active.current.controller.abort(); };
+  }, [available, platform, preferences.enabled, run]);
+
+  const newRelease = useMemo(() => preferences.latest && isNewerVersion(preferences.latest.version, version) ? preferences.latest : undefined, [preferences.latest]);
+  return { available, enabled: available && preferences.enabled, setEnabled, checking, lastCheckedAt: preferences.lastSuccessAt, error: preferences.error, newRelease, checkNow };
+}

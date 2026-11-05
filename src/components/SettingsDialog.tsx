@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openReleasePage } from "../platform/updates";
 import { version } from "../../package.json";
@@ -6,6 +6,8 @@ import type { ReminderSettings } from "../domain/schedule";
 import { Icon } from "../ui/Icon";
 import { DialogSurface } from "../ui/DialogSurface";
 import { WidgetStatusPanel } from "../widgets/WidgetStatusPanel";
+import { AppearanceSettings } from "../ui/AppearanceSettings";
+import { reducedMotion } from "../ui/Motion";
 
 interface SettingsDialogProps {
   settings: ReminderSettings;
@@ -23,6 +25,8 @@ interface SettingsDialogProps {
   onPinWidget?: () => Promise<string>;
   onRefreshWidget?: () => Promise<void>;
   widgetStatus?: string;
+  theme?: "light" | "dark";
+  onThemeChange?: (theme: "light" | "dark") => void;
 }
 
 const reminderChoices = [5, 10, 15, 20, 30, 45, 60];
@@ -45,11 +49,14 @@ export function SettingsDialog({
   onPinWidget,
   onRefreshWidget,
   widgetStatus,
+  theme,
+  onThemeChange,
 }: SettingsDialogProps) {
   const [busy, setBusy] = useState(false);
   const [contactMessage, setContactMessage] = useState("");
   const [widgetBusy, setWidgetBusy] = useState(false);
   const [widgetMessage, setWidgetMessage] = useState('');
+  const contactSection = useRef<HTMLElement>(null);
   const addWidget = async () => {
     if (!onPinWidget || widgetBusy) return;
     setWidgetBusy(true);
@@ -88,12 +95,13 @@ export function SettingsDialog({
   return (
     <DialogSurface className="settings-dialog" labelledBy="settings-title" onClose={onClose}>
         <header className="dialog-header">
-          <div><span className="eyebrow">应用设置</span><h2 id="settings-title">课表与提醒</h2></div>
+          <div><span className="eyebrow">你的课织</span><h2 id="settings-title">设置</h2><div className="settings-header-links"><p>把课表调成自己喜欢的样子。</p><button type="button" className="settings-contact-shortcut" onClick={() => contactSection.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" })}>联系开发者<Icon name="arrow-right" /></button></div></div>
           <button className="icon-button" onClick={onClose} aria-label="关闭"><Icon name="close" /></button>
         </header>
 
         <div className="settings-body">
-          <section className="developer-contact" aria-labelledby="developer-contact-title">
+          <AppearanceSettings theme={theme} onThemeChange={onThemeChange} />
+          <section ref={contactSection} className="developer-contact" aria-labelledby="developer-contact-title">
             <div className="developer-contact-heading"><span className="settings-icon"><Icon name="person" /></span><span><h3 id="developer-contact-title">联系开发者</h3><p>反馈问题或提出建议，欢迎通过以下方式联系。</p></span></div>
             <div className="developer-update-source"><span><small>官方更新发布地址</small><strong>GitHub Releases</strong><em>{officialUpdatesUrl}</em></span><div><button className="primary-button" onClick={() => void openOfficialUpdates()}>打开更新页</button><button className="soft-button" aria-label="复制GitHub更新网址" onClick={() => void copyContact("GitHub 更新网址", officialUpdatesUrl)}>复制网址</button></div></div>
             {developerContacts.map(contact => <div className="developer-contact-row" key={contact.label}><span><small>{contact.label}</small><strong>{contact.value}</strong></span><button className="soft-button" aria-label={`复制${contact.label}`} onClick={() => void copyContact(contact.label, contact.value)}>复制</button></div>)}
@@ -139,8 +147,8 @@ export function SettingsDialog({
             </select>
           </label>
 
-          <div className="settings-note"><Icon name="shield" /><span><strong>全部在本机完成</strong><small>课程和考试内容不会上传。修改课程、考试、周次、日期或作息后，系统提醒会自动重新安排。</small></span></div>
-          <div className="settings-note reminder-limit-note"><Icon name="clock" /><span><strong>滚动预定下一批提醒</strong><small>课程与考试合计最多预定未来 128 条，按提醒时间排序；每次启动课织都会补充后续提醒。送达受通知权限与系统省电设置影响。</small></span></div>
+          <div className="settings-note"><Icon name="shield" /><span><strong>全部在本机完成</strong><small>课程、考试和作业内容不会上传。修改安排或作息后，系统提醒会重新安排。此开关也控制已发现课表变更的系统通知，应用内变更记录不受影响。</small></span></div>
+          <div className="settings-note reminder-limit-note"><Icon name="clock" /><span><strong>滚动预定下一批提醒</strong><small>课程、考试和作业合计最多预定未来 128 条，按提醒时间排序；每次启动课织都会补充后续提醒。送达受通知权限与系统省电设置影响。</small></span></div>
         </div>
 
         <footer className="dialog-footer">

@@ -1,0 +1,207 @@
+/* Readable paper-like content beneath the application's floating glass controls.
+   No backdrop filter is placed on either paged surface: they remain cheap to move. */
+:root .calendar-glass-view .calendar-grid {
+  --calendar-line: color-mix(in srgb, var(--outline) 54%, transparent);
+  min-width: 0;
+  grid-template-columns: 60px repeat(7, minmax(0, 1fr));
+  grid-template-rows: 66px repeat(var(--period-count), var(--calendar-row));
+  padding: 0 4px 8px 0;
+}
+:root .calendar-glass-view :is(.calendar-corner, .day-heading, .period-label) {
+  background: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom-color: var(--calendar-line);
+}
+:root .calendar-glass-view .calendar-corner { padding-left: 0; align-items: center; }
+.calendar-glass-view .calendar-corner span { font-size: 10px; font-weight: 550; letter-spacing: .03em; }
+.calendar-glass-view .calendar-corner small { display: none; }
+.calendar-glass-view .day-heading { flex-direction: column; gap: 4px; padding-block: 7px; }
+.calendar-glass-view .day-heading span { color: var(--muted); font-size: 11px; font-weight: 500; }
+.calendar-glass-view .day-heading strong { min-width: 44px; height: 27px; border-radius: 10px; font-size: 12px; font-weight: 600; letter-spacing: -.02em; }
+:root .calendar-glass-view .day-heading.today {
+  color: var(--primary);
+  background: var(--surface);
+  box-shadow: none;
+}
+:root .calendar-glass-view .day-heading.today span { color: var(--primary); font-weight: 650; }
+:root .calendar-glass-view .day-heading.today strong { background: var(--primary); color: var(--on-primary); }
+.calendar-glass-view .period-label { gap: 1px; }
+.calendar-glass-view .period-label strong { margin-bottom: 3px; font-size: 13px; font-weight: 600; }
+.calendar-glass-view .period-label :is(span, small) { font-size: 9px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+:root .calendar-glass-view .calendar-cell { border-color: var(--calendar-line); transition: none; }
+:root .calendar-glass-view .calendar-cell.today-cell { background: color-mix(in srgb, var(--primary) 3%, var(--surface)); }
+:root .calendar-glass-view .calendar-cell.long-pressing { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 30%, transparent); }
+:root .calendar-glass-view .course-card {
+  margin: 4px 3px;
+  padding: 10px 9px 23px;
+  gap: 7px;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--course-accent) 9%, transparent);
+  border-radius: 12px;
+  background: var(--course-bg);
+  box-shadow: none;
+  transform: none;
+  filter: none;
+  transition: transform 180ms var(--ease-standard);
+}
+:root .calendar-glass-view .course-card:hover { box-shadow: none; transform: none; }
+:root .calendar-glass-view .course-card:active { transform: scale(.975); }
+.calendar-glass-view .course-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -.025em;
+  white-space: normal;
+  text-wrap: wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+:root .calendar-glass-view :is(.course-meta, .course-teacher) { color: color-mix(in srgb, var(--text) 68%, transparent); font-size: 10px; }
+.calendar-glass-view .course-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
+.calendar-glass-view .course-meta svg { display: none; }
+.calendar-glass-view .course-teacher { line-height: 1.4; }
+.calendar-glass-view .course-week-pattern { right: 5px; bottom: 5px; max-width: calc(100% - 10px); padding: 0; color: color-mix(in srgb, var(--course-accent) 80%, var(--text)); border-radius: 0; background: none; box-shadow: none; font-size: 9px; font-weight: 550; line-height: 1.3; }
+:root[data-theme="dark"] .calendar-glass-view .course-week-pattern { background: none; }
+.calendar-glass-view .course-stack-count { color: var(--course-accent); font-size: 9px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em; }
+.calendar-glass-view .course-stack-period { font-size: 9px; }
+:root .calendar-glass-view .course-card.not-this-week { opacity: .42; }
+:root .calendar-glass-view .course-card.before-teaching:not(.not-this-week) { opacity: .62; }
+:root .calendar-glass-view .course-card.not-this-week.selected { opacity: .7; }
+:root .calendar-glass-view .course-draft-slot { margin: 4px 3px; border-radius: 12px; border: 1.5px dashed var(--primary); box-shadow: none; color: var(--primary); background: var(--primary-container); }
+.calendar-glass-view .course-range-picker { border: 1px solid var(--glass-border); border-radius: 23px; background: var(--surface); box-shadow: var(--glass-shadow); }
+.calendar-glass-view .draft-time-caption { font-size: 12px; font-weight: 650; }
+.calendar-glass-view .draft-time-caption small { font-weight: 400; }
+.calendar-glass-view .draft-time-controls button { border-radius: 12px; }
+
+/* Daily agenda: restrained date rail and a clear time / information hierarchy. */
+:root .agenda-glass-view { background: var(--surface); }
+.agenda-glass-view .today-hero { align-items: flex-start; gap: 20px; padding: 28px 28px 22px; }
+.agenda-glass-view .today-hero .eyebrow { color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .04em; }
+.agenda-glass-view .today-date-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 11px; margin: 7px 0 8px; font-size: 27px; font-weight: 650; letter-spacing: -.045em; line-height: 1.25; }
+.agenda-glass-view .today-date-title > span { color: var(--muted); font-size: 15px; font-weight: 450; letter-spacing: -.02em; }
+.agenda-glass-view .today-hero p { font-size: 12px; line-height: 1.5; }
+.agenda-glass-view .today-hero-actions { flex-wrap: wrap; gap: 7px; align-self: center; }
+:root .agenda-glass-view .today-hero-actions .soft-button { min-height: 36px; height: 36px; padding-inline: 13px; border-radius: 18px; font-size: 12px; background: var(--surface-soft); box-shadow: none; }
+:root .agenda-glass-view .date-strip { padding: 0 22px 20px; gap: 7px; scroll-padding-inline: 22px; }
+:root .agenda-glass-view .date-strip button { flex-basis: calc((100% - 42px) / 7); min-width: 44px; min-height: 72px; border: 1px solid transparent; border-radius: 20px; background: transparent; color: var(--muted); gap: 7px; box-shadow: none; transform: none; transition: transform 200ms var(--ease-standard); }
+:root .agenda-glass-view .date-strip button strong { color: var(--text); font-size: 22px; font-weight: 550; letter-spacing: -.025em; }
+:root .agenda-glass-view .date-strip button span { font-size: 11px; font-weight: 500; }
+:root .agenda-glass-view .date-strip button.today:not(.active) { border-color: var(--outline); }
+:root .agenda-glass-view .date-strip button.active { color: var(--on-primary); background: var(--primary); box-shadow: 0 5px 12px color-mix(in srgb, var(--primary) 18%, transparent); }
+:root .agenda-glass-view .date-strip button.active strong { color: var(--on-primary); }
+.agenda-glass-view .date-strip button i { bottom: 7px; width: 3px; height: 3px; }
+:root .agenda-glass-view .date-strip button:active { transform: scale(.94); }
+:root .agenda-glass-view .today-agenda-list { padding: 0 24px 22px; }
+.agenda-section-heading { display: flex; justify-content: space-between; gap: 10px; padding: 4px 3px 13px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.agenda-section-heading > span:first-child { font-weight: 600; }
+:root .agenda-glass-view .agenda-course { position: relative; grid-template-columns: 64px 3px minmax(0,1fr) 16px; align-items: center; gap: 15px; margin-bottom: 11px; padding: 20px 18px; border: 1px solid color-mix(in srgb, var(--course-accent) 9%, var(--outline)); border-radius: 22px; color: var(--text); background: color-mix(in srgb, var(--course-bg) 28%, var(--surface)); box-shadow: none; transform: none; transition: transform 200ms var(--ease-standard); }
+:root .agenda-glass-view .agenda-course:hover { transform: none; box-shadow: none; }
+:root .agenda-glass-view .agenda-course:active { transform: scale(.985); }
+:root .agenda-glass-view .agenda-course.state-active { outline: 1.5px solid var(--course-accent); outline-offset: -1.5px; background: color-mix(in srgb, var(--course-bg) 60%, var(--surface)); }
+.agenda-glass-view .agenda-time { align-self: start; padding-top: 25px; gap: 5px; }
+.agenda-glass-view .agenda-time strong { font-size: 20px; font-weight: 600; letter-spacing: -.04em; }
+.agenda-glass-view .agenda-time small { font-size: 11px; }
+.agenda-glass-view .agenda-line { align-self: stretch; width: 3px; height: auto; min-height: 56px; margin-block: 4px; border-radius: 3px; }
+.agenda-glass-view .agenda-course-copy { gap: 6px; }
+.agenda-glass-view .agenda-course-copy > small { color: color-mix(in srgb, var(--course-accent) 75%, var(--text)); font-size: 10px; font-weight: 550; line-height: 1.5; }
+.agenda-glass-view .agenda-course-copy > strong { font-size: 16px; font-weight: 650; letter-spacing: -.02em; line-height: 1.45; }
+:root .agenda-glass-view .agenda-course-copy > span { gap: 5px; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.agenda-glass-view .agenda-course-copy svg { width: 13px; height: 13px; flex-shrink: 0; }
+.agenda-glass-view .agenda-course > svg { width: 15px; height: 15px; color: var(--muted); opacity: .6; }
+.agenda-glass-view .today-empty { min-height: 260px; padding: 25px 18px; }
+:root .agenda-glass-view .today-empty > span { width: 52px; height: 52px; border: 1px solid var(--outline); border-radius: 18px; background: var(--surface-soft); color: var(--muted); }
+.agenda-glass-view .today-empty > span svg { width: 24px; height: 24px; }
+.agenda-glass-view .today-empty h3 { font-size: 18px; font-weight: 600; margin-top: 18px; }
+.agenda-glass-view .today-empty p { margin: 0 0 22px; font-size: 12px; line-height: 1.6; }
+.agenda-glass-view .today-swipe-hint { min-height: 34px; color: var(--muted); border-top-color: color-mix(in srgb, var(--outline) 65%, transparent); font-size: 10px; }
+
+/* A calm empty state, not a second hero competing with the page title. */
+:root .empty-schedule-overlay.empty-schedule-glass { inset: 66px 0 34px 60px; justify-content: center; gap: 0; padding: 24px; overflow-y: auto; background: color-mix(in srgb, var(--surface) 98%, transparent); backdrop-filter: none; }
+.empty-calendar-mark { display: grid; place-items: center; width: 62px; height: 62px; margin-bottom: 22px; border: 1px solid var(--glass-border); border-radius: 21px; color: var(--primary); background: var(--primary-container); box-shadow: inset 0 1px 0 color-mix(in srgb, white 45%, transparent); }
+.empty-calendar-mark svg { width: 29px; height: 29px; stroke-width: 1.6; }
+.empty-schedule-glass .empty-eyebrow { color: var(--muted); font-size: 11px; font-weight: 450; letter-spacing: .04em; }
+.empty-schedule-glass h2 { margin: 8px 0 12px; font-size: 24px; font-weight: 650; letter-spacing: -.035em; line-height: 1.35; }
+:root .empty-schedule-glass > p { max-width: 360px; color: var(--muted); font-size: 13px; line-height: 1.9; }
+.empty-schedule-glass .empty-actions { flex-wrap: wrap; justify-content: center; gap: 9px; margin-top: 25px; }
+.empty-schedule-glass .empty-import-types { flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 22px; }
+.empty-schedule-glass .empty-import-types span { padding: 0; color: var(--muted); font-size: 10px; background: transparent; }
+:root[data-theme="dark"] .empty-schedule-glass .empty-import-types span { background: transparent; color: var(--muted); }
+
+@media (hover: hover) and (pointer: fine) {
+  :root .calendar-glass-view .course-card:hover { transform: translateY(-1px); }
+  :root .agenda-glass-view .agenda-course:hover { transform: translateY(-1px); }
+  :root .agenda-glass-view .date-strip button:hover { transform: translateY(-1px); }
+}
+@media (max-width: 760px) {
+  :root .calendar-glass-view .calendar-grid { --calendar-row: 76px; grid-template-columns: 35px repeat(7, minmax(0, 1fr)); grid-template-rows: 57px repeat(var(--period-count),var(--calendar-row)); padding: 0 0 6px; }
+  .calendar-glass-view .calendar-corner span { font-size: 9px; }
+  .calendar-glass-view .day-heading { gap: 2px; padding-block: 5px; }
+  .calendar-glass-view .day-heading span { font-size: 9px; }
+  .calendar-glass-view .day-heading strong { min-width: 31px; height: 25px; padding-inline: 2px; border-radius: 9px; font-size: 10px; }
+  .calendar-glass-view .period-label strong { font-size: 11px; font-weight: 550; }
+  .calendar-glass-view .period-label :is(span, small) { font-size: 7.5px; line-height: 1.5; }
+  :root .calendar-glass-view .course-card { padding: 7px 3px 22px; margin: 3px 1.5px; border-width: 0; border-radius: 9px; gap: 6px; }
+  .calendar-glass-view .course-title { font-size: clamp(10px, 2.8vw, 12px); line-height: 1.45; font-weight: 600; letter-spacing: -.025em; -webkit-line-clamp: 5; }
+  :root .calendar-glass-view .course-meta { font-size: 8px; line-height: 1.45; }
+  .calendar-glass-view .course-week-pattern { right: 3px; bottom: 5px; max-width: calc(100% - 6px); font-size: 7.5px; line-height: 1.35; }
+  .calendar-glass-view .course-stack-count { font-size: 8px; }
+  .calendar-glass-view .course-stack-period { font-size: 7px; }
+  .calendar-glass-view .course-range-picker { border-radius: 20px; }
+  :root .agenda-glass-view .today-hero { padding: 21px 20px 17px; gap: 14px; flex-wrap: wrap; }
+  .agenda-glass-view .today-date-title { font-size: 25px; gap: 9px; }
+  .agenda-glass-view .today-date-title > span { font-size: 13px; }
+  .agenda-glass-view .today-hero p { font-size: 11px; }
+  .agenda-glass-view .today-hero-actions { width: 100%; gap: 6px; }
+  :root .agenda-glass-view .today-hero-actions .soft-button { min-height: 32px; height: 32px; padding-inline: 12px; font-size: 11px; }
+  :root .agenda-glass-view .date-strip { padding: 0 13px 16px; gap: 4px; scroll-padding-inline: 13px; }
+  :root .agenda-glass-view .date-strip button { flex-basis: calc((100% - 24px) / 7); min-width: 36px; min-height: 64px; border-radius: 17px; gap: 6px; }
+  :root .agenda-glass-view .date-strip button strong { font-size: 20px; }
+  :root .agenda-glass-view .date-strip button span { font-size: 10px; }
+  :root .agenda-glass-view .today-agenda-list { padding: 0 13px 18px; }
+  .agenda-section-heading { padding: 2px 4px 11px; font-size: 10px; }
+  :root .agenda-glass-view .agenda-course { grid-template-columns: 48px 2px minmax(0,1fr) 12px; padding: 17px 12px; gap: 10px; margin-bottom: 10px; border-radius: 19px; }
+  .agenda-glass-view .agenda-time strong { font-size: 16px; }
+  .agenda-glass-view .agenda-time small { font-size: 10px; }
+  .agenda-glass-view .agenda-line { width: 2px; }
+  .agenda-glass-view .agenda-course-copy { gap: 5px; }
+  .agenda-glass-view .agenda-course-copy > strong { font-size: 14px; }
+  .agenda-glass-view .agenda-course-copy > small { font-size: 9px; }
+  :root .agenda-glass-view .agenda-course-copy > span { font-size: 11px; }
+  .agenda-glass-view .agenda-course > svg { width: 12px; }
+  :root .empty-schedule-overlay.empty-schedule-glass { inset: 57px 0 30px 35px; padding: 20px 16px; }
+  .empty-calendar-mark { width: 52px; height: 52px; border-radius: 18px; margin-bottom: 18px; }
+  .empty-calendar-mark svg { width: 25px; height: 25px; }
+  .empty-schedule-glass h2 { font-size: 20px; margin-bottom: 10px; }
+  :root .empty-schedule-glass > p { font-size: 11px; line-height: 1.9; }
+  .empty-schedule-glass .empty-eyebrow { font-size: 10px; }
+  .empty-schedule-glass .empty-actions { width: min(230px,100%); display: grid; grid-template-columns: 1fr; margin-top: 21px; gap: 8px; }
+  .empty-schedule-glass .empty-actions :is(.primary-button,.soft-button) { min-height: 42px; height: 42px; font-size: 12px; }
+  .empty-schedule-glass .empty-import-types { display: none; }
+}
+@media (max-width: 350px) {
+  :root .calendar-glass-view .calendar-grid { grid-template-columns: 31px repeat(7, minmax(0,1fr)); }
+  :root .calendar-glass-view .course-card { padding-inline: 2px; margin-inline: 1px; border-radius: 8px; }
+  .calendar-glass-view .course-title { font-size: 10px; letter-spacing: -.035em; }
+  :root .calendar-glass-view .course-meta { font-size: 7.5px; }
+  .calendar-glass-view .day-heading strong { min-width: 28px; font-size: 9px; }
+  :root .empty-schedule-overlay.empty-schedule-glass { left: 31px; padding-inline: 12px; }
+  .empty-schedule-glass h2 { font-size: 18px; }
+  :root .agenda-glass-view .today-hero { padding-inline: 16px; }
+  :root .agenda-glass-view .agenda-course { gap: 8px; padding-inline: 10px; grid-template-columns: 44px 2px minmax(0,1fr) 10px; }
+  .agenda-glass-view .agenda-time strong { font-size: 15px; }
+  .agenda-glass-view .agenda-course-copy > strong { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .calendar-glass-view .course-card,
+  :root .agenda-glass-view .agenda-course,
+  :root .agenda-glass-view .date-strip button { transition: none; transform: none; }
+  :root .calendar-glass-view .calendar-cell.long-pressing::after { animation: none; }
+}
+@media print {
+  :root .calendar-glass-view .calendar-grid { --calendar-row: 54px; grid-template-columns: 58px repeat(7, minmax(0,1fr)); }
+  .calendar-glass-view :is(.calendar-corner,.day-heading,.period-label) { position: static; }
+}

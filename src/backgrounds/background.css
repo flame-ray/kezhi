@@ -1,0 +1,119 @@
+.app-background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: #151922;
+  contain: strict;
+}
+.app-background-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--background-fit, cover);
+  filter: blur(var(--background-blur, 0px));
+  transform: translateZ(0);
+}
+.app-background-video { opacity: 0; }
+.app-background-video.is-playing { opacity: 1; }
+.app-background-tint { position: absolute; inset: 0; background: #f0f3fb; opacity: var(--background-dim, .18); }
+:root[data-theme="dark"] .app-background-tint { background: #080c14; }
+.background-playback-notice {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  width: min(440px, calc(100vw - 32px));
+  padding: 12px 16px;
+  border: 1px solid var(--outline);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 8px 30px #0002;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.background-playback-notice > div { display: flex; gap: 10px; justify-content: flex-end; margin-top: 6px; }
+.background-playback-notice button, .background-reset-confirm button, .background-status button {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: 0;
+  border-radius: 12px;
+  min-height: 36px;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.background-settings { min-width: 0; padding: 24px; border-radius: 26px; border: 1px solid var(--outline); background: var(--surface); }
+.background-local-badge { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); font-size: 11px; }
+.background-local-badge svg { width: 15px; height: 15px; }
+.background-preview {
+  position: relative;
+  height: 160px;
+  border-radius: 20px;
+  overflow: hidden;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 10% 0%, #bdccef, transparent 65%), radial-gradient(ellipse at 100% 100%, #d3cbec, transparent 60%), #e2e8f3;
+  margin: 16px 0 12px;
+}
+.background-preview > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.background-preview-shade { position: absolute; inset: 0; background: #e8edf6; }
+:root[data-theme="dark"] .background-preview-shade { background: #141a24; }
+.background-preview-demo { position: absolute; inset: 18px 20px 38px; display: flex; flex-direction: column; align-items: center; gap: 12px; color: white; text-shadow: 0 1px 12px #0008; }
+.background-preview-demo > span { font-size: 29px; font-weight: 600; letter-spacing: -.04em; }
+.background-preview-demo > div { display: flex; gap: 6px; padding: 8px 15px; background: #fff5; border: 1px solid #fff8; border-radius: 16px; box-shadow: 0 6px 16px #15254915, inset 0 1px 1px #fff9; }
+.background-preview-demo i { display: block; width: 22px; height: 25px; border: 1px solid #fffa; border-radius: 7px; background: #ffffff60; }
+.background-preview-caption { position: absolute; bottom: 10px; left: 12px; max-width: calc(100% - 24px); padding: 4px 9px; color: #fff; background: #11182487; border-radius: 8px; font-size: 10px; }
+.background-asset-line { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; min-width: 0; font-size: 12px; }
+.background-asset-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.background-asset-line > small { flex: none; font-size: 10px; color: var(--muted); }
+.background-file-input, .background-visually-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; clip-path: inset(50%); }
+.background-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0 10px; }
+.background-actions .secondary-button { min-height: 44px; }
+.background-reset-button { background: transparent; border: 0; color: var(--muted); cursor: pointer; min-height: 44px; padding: 8px 4px; font-size: 12px; }
+.background-help { color: var(--muted); font-size: 11px; line-height: 1.7; margin: 9px 0 0; }
+.background-controls { min-width: 0; border: 0; padding: 18px 0 0; margin: 18px 0 0; border-top: 1px solid var(--outline); }
+.background-range { display: flex; flex-direction: column; gap: 9px; margin-bottom: 16px; }
+.background-range > span { display: flex; justify-content: space-between; gap: 8px; color: var(--text); font-size: 13px; font-weight: 550; }
+.background-range output { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.background-range input { accent-color: var(--primary); width: 100%; min-height: 30px; cursor: pointer; padding: 0; margin: 0; }
+/* Text-field chrome from the shared dialog must not wrap native range tracks. */
+:root .material-dialog .background-settings .background-controls .background-range input[type="range"] {
+  height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.background-range small { font-size: 10px; color: var(--muted); }
+.background-option-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 14px; font-size: 13px; color: var(--text); }
+.background-segmented { display: flex; gap: 3px; padding: 3px; background: var(--surface-high); border-radius: 12px; }
+.background-segmented button { background: transparent; color: var(--muted); border: 0; padding: 7px 13px; min-height: 36px; border-radius: 10px; font: inherit; cursor: pointer; }
+.background-segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 5px #00000012; }
+.background-motion-option > span { display: flex; flex-direction: column; gap: 4px; }
+.background-motion-option small { color: var(--muted); font-size: 10px; }
+:root .background-settings .background-motion-option input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: 0 0 46px; width: 46px; height: 28px; padding: 0; margin: 0; border-radius: 15px; border: 0; background: var(--outline-strong); cursor: pointer; position: relative; transition: background 180ms; }
+:root .background-settings .background-motion-option input[type="checkbox"]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0002; transition: transform 220ms cubic-bezier(.2,.8,.2,1); }
+:root .background-settings .background-motion-option input[type="checkbox"]:checked { background: var(--primary); }
+:root .background-settings .background-motion-option input[type="checkbox"]:checked::before { transform: translateX(18px); }
+.background-reset-confirm, .background-status { font-size: 12px; line-height: 1.6; border-radius: 16px; background: var(--surface-soft); padding: 12px 14px; margin-top: 14px; color: var(--text); }
+.background-reset-confirm p { margin: 0 0 10px; }
+.background-reset-confirm > div { display: flex; justify-content: flex-end; gap: 8px; }
+.background-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.background-status-error { color: var(--error-text); background: var(--error-bg); }
+.background-status-warning { color: var(--warning-text); background: var(--warning-bg); }
+.background-save-status { color: var(--muted); font-size: 11px; min-height: 15px; margin: 10px 0 0; }
+.background-settings :is(button,input):focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+.background-settings :disabled { opacity: .55; cursor: wait; }
+@media (max-width: 600px) {
+  .background-settings { padding: 18px; border-radius: 22px; }
+  .background-asset-line { flex-direction: column; gap: 4px; }
+  .background-asset-line > span { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .background-settings .background-motion-option input[type="checkbox"], :root .background-settings .background-motion-option input[type="checkbox"]::before { transition: none; }
+}
+@media (forced-colors: active) {
+  .app-background, .background-preview { display: none; }
+  .background-segmented button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}

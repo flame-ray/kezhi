@@ -42,6 +42,7 @@ export function buildScheduleJson(context: ExportContext): string {
     selectionAssistant: context.snapshot.selectionAssistant,
     grades: context.snapshot.grades,
     exams: context.snapshot.exams ?? [],
+    studentLife: { assignments: context.snapshot.studentLife?.assignments ?? [] },
   }, null, 2);
 }
 

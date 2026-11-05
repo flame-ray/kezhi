@@ -16,6 +16,7 @@ interface CourseDetailsProps {
   onOpenReminderSettings: () => void;
   onOccurrence?: () => void;
   onLocation: (meeting: CourseMeeting) => void;
+  onAssignment?: (meeting: CourseMeeting) => void;
 }
 
 export function CourseDetails(props: CourseDetailsProps) {
@@ -24,7 +25,7 @@ export function CourseDetails(props: CourseDetailsProps) {
   return <MotionRegion className="desktop-course-details" motionKey={props.meeting?.id ?? "empty"}><CourseDetailContent {...props} /></MotionRegion>;
 }
 
-function CourseDetailContent({ meeting, preset, reminderSettings, onClose, onEdit, onReminderChange, onOpenReminderSettings, onOccurrence, onLocation }: CourseDetailsProps) {
+function CourseDetailContent({ meeting, preset, reminderSettings, onClose, onEdit, onReminderChange, onOpenReminderSettings, onOccurrence, onLocation, onAssignment }: CourseDetailsProps) {
   if (!meeting) {
     return (
       <aside className="detail-panel detail-empty">
@@ -58,6 +59,7 @@ function CourseDetailContent({ meeting, preset, reminderSettings, onClose, onEdi
       <p className="detail-subtitle">{weekText}</p>
       {meeting.occurrence && <p className="changed-banner">{meeting.note}</p>}
       {onOccurrence && <button className="soft-button occurrence-action" onClick={onOccurrence}>{meeting.occurrence ? "修改／撤销这次变更" : "仅这一次调课／停课"}</button>}
+      {onAssignment && <button className="soft-button" onClick={() => onAssignment(meeting)}><Icon name="book" />添加这门课的作业</button>}
 
       <div className="detail-list">
         <div><Icon name="clock" /><span><strong>{dayNames[meeting.day - 1]} · 第{meeting.startPeriod}–{meeting.endPeriod}节</strong><small>{start}–{end}</small></span></div>

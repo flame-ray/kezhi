@@ -1,0 +1,44 @@
+/* Motion only. Material/color rules live in the appearance stylesheets.
+   WAAPI owns button scale while mounted, so CSS :active cannot double-shrink it. */
+:root[data-interaction-feedback="spring"] button:not(.course-card,.agenda-course,.calendar-cell,.course-draft-slot,.sheet-handle,[draggable="true"],[data-feedback="none"]) {
+  isolation: isolate;
+  overflow: hidden;
+  transform: none;
+  transform-origin: center;
+  transition-property: background-color, border-color, color, box-shadow;
+}
+:root button[data-feedback-containing="true"] { position: relative; }
+:root[data-interaction-feedback="spring"] button:not(.course-card,.agenda-course,.calendar-cell,.course-draft-slot,.sheet-handle,[draggable="true"],[data-feedback="none"]):is(:hover,:active):not(:disabled) { transform: none; }
+:root button[data-spring-press="true"], :root .navigation-indicator[data-moving="true"] { will-change: transform; }
+:root .navigation-indicator { transform-origin: center; }
+:root .touch-ripple { pointer-events: none; opacity: .08; }
+
+/* Keep names and 200ms exit animations intact: DialogSurface listens for the
+   entry name and clears transforms before drag, keyboard and back handling. */
+:root .material-backdrop[data-phase="enter"] .material-dialog:not([data-entered="true"]):not([data-dragging="true"]) {
+  transform-origin: 50% 70%;
+  animation: material-dialog-in 480ms linear both;
+}
+@keyframes material-dialog-in {
+  0% { opacity: 0; transform: translate3d(0,24px,0) scale(.92,.94); animation-timing-function: cubic-bezier(.16,.8,.2,1); }
+  58% { opacity: 1; transform: translate3d(0,-3px,0) scale(1.015,1.009); animation-timing-function: ease-in-out; }
+  78% { opacity: 1; transform: translate3d(0,1px,0) scale(.996,.997); animation-timing-function: ease-out; }
+  100% { opacity: 1; transform: translate3d(0,0,0) scale(1); }
+}
+@keyframes material-sheet-in {
+  0% { transform: translate3d(0,100%,0) scale(.98,.96); animation-timing-function: cubic-bezier(.18,.8,.2,1); }
+  62% { transform: translate3d(0,-7px,0) scale(1.007,1.01); animation-timing-function: ease-in-out; }
+  80% { transform: translate3d(0,2px,0) scale(.998,.996); animation-timing-function: ease-out; }
+  100% { transform: translate3d(0,0,0) scale(1); }
+}
+@media (max-width:760px) {
+  :root .material-backdrop[data-phase="enter"] .material-dialog:not([data-entered="true"]):not([data-dragging="true"]) {
+    transform-origin: center bottom;
+    animation-name: material-sheet-in;
+    animation-duration: 520ms;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root .material-backdrop[data-phase="enter"] .material-dialog:not([data-entered="true"]):not([data-dragging="true"]) { animation: none; }
+  :root button[data-spring-press="true"], :root .navigation-indicator[data-moving="true"] { will-change: auto; }
+}

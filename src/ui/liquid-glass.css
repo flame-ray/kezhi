@@ -1,0 +1,126 @@
+/* Material only: interaction transforms are owned by liquid-motion.css / WAAPI.
+   Shared tint + specular edge applies to every actionable button, including
+   lazily loaded dialogs. Blank calendar hit targets keep their grid semantics. */
+:root {
+  --liquid-edge: #ffffffb8;
+  --liquid-glint: #ffffffb3;
+  --liquid-shade: #34446e12;
+  --liquid-neutral: #f9fbff65;
+  --liquid-panel: #ffffff8a;
+  --liquid-control-shadow: inset 0 1px 0 var(--liquid-glint), inset 0 0 0 1px var(--liquid-edge), inset 0 -1px 1px var(--liquid-shade), 0 3px 10px #20345c0b;
+}
+:root[data-theme="dark"] {
+  --liquid-edge: #d1e2ff30;
+  --liquid-glint: #e3eeff30;
+  --liquid-shade: #02071350;
+  --liquid-neutral: #55658027;
+  --liquid-panel: #202735b8;
+}
+:root .app-shell { position: relative; isolation: isolate; }
+:root[data-appearance="glass"] .app-shell {
+  background: radial-gradient(ellipse at 4% 10%, #709de52a, transparent 52%), radial-gradient(ellipse at 98% 85%, #ab98d82b, transparent 52%), var(--canvas);
+}
+:root[data-background="custom"] .app-shell { background: transparent; }
+
+/* A three-part grid centers the week independently of unequal side controls. */
+:root .calendar-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: center; gap: 4px; }
+:root .calendar-toolbar .week-control { justify-self: start; }
+:root .calendar-toolbar .view-options { justify-self: end; }
+:root .calendar-toolbar .week-date {
+  display: flex; align-items: center; justify-content: center; align-self: center;
+  min-width: 0; margin: 0; border-radius: 15px; white-space: nowrap;
+}
+
+:root[data-appearance="glass"] button:not(.calendar-cell,.sheet-handle,[data-feedback="none"]) {
+  background-image: linear-gradient(148deg, var(--liquid-glint), transparent 42%, #ffffff08 72%, var(--liquid-shade));
+  box-shadow: var(--liquid-control-shadow);
+  border-color: var(--liquid-edge);
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  backdrop-filter: blur(10px) saturate(145%);
+}
+:where([data-appearance="glass"]) button:not(:where(.calendar-cell,.sheet-handle)) { border-radius: 14px; }
+:root .settings-contact-shortcut { padding-inline: 10px; }
+:root .background-reset-button { padding-inline: 10px; }
+:root[data-appearance="glass"] :is(.soft-button,.secondary-button,.cancel-button,.icon-button,.today-button,.preset-button,.week-date,.nav-item,.background-reset-button) {
+  background-color: var(--liquid-neutral);
+}
+:root[data-appearance="glass"] :is(.primary-button,.create-action) {
+  background-color: color-mix(in srgb, var(--primary) 92%, transparent);
+  color: var(--on-primary);
+  box-shadow: var(--liquid-control-shadow), 0 5px 16px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+:root[data-appearance="glass"] .danger-button { background-color: color-mix(in srgb, var(--error-bg) 85%, transparent); color: var(--error-text); }
+:root[data-appearance="glass"] button:is([aria-pressed="true"],.active):not(.course-card,.agenda-course,.nav-item) {
+  box-shadow: var(--liquid-control-shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 40%, transparent);
+}
+:root[data-appearance="glass"] button:disabled { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-appearance="glass"] :is(.calendar-toolbar,.sidebar) {
+  background-color: var(--liquid-panel);
+  background-image: linear-gradient(135deg, #ffffff38, transparent 48%, #ffffff0d);
+  box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--liquid-edge);
+}
+:root[data-appearance="glass"] .navigation-indicator {
+  background: linear-gradient(150deg, #ffffff65, transparent 60%), color-mix(in srgb, var(--primary) 18%, transparent);
+  box-shadow: var(--liquid-control-shadow), 0 5px 16px #23427b12;
+}
+:root[data-appearance="glass"] .primary-navigation .nav-item.active { background-color: color-mix(in srgb, var(--primary-container) 65%, transparent); }
+:root[data-appearance="glass"] .sheet-handle span { background: linear-gradient(#ffffff7a, transparent), var(--outline-strong); box-shadow: inset 0 1px 0 var(--liquid-glint); }
+
+/* The moving calendar stays one inexpensive surface. Course tiles are tinted
+   translucent lenses; avoid live per-course blur during swipe preview. */
+:root[data-appearance="glass"] :is(.calendar-panel,.today-panel,.detail-panel) {
+  background: color-mix(in srgb, var(--surface) 62%, transparent);
+  border-color: var(--liquid-edge); box-shadow: var(--glass-shadow);
+}
+:root[data-appearance="glass"] .calendar-glass-view :is(.calendar-corner,.day-heading,.period-label) {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+}
+:root[data-appearance="glass"] .calendar-glass-view .calendar-cell.today-cell { background: color-mix(in srgb, var(--primary) 6%, transparent); }
+:root[data-appearance="glass"] :is(.calendar-hint,.agenda-footer) { background: color-mix(in srgb, var(--surface) 78%, transparent); }
+:root[data-appearance="glass"] .calendar-glass-view .course-card,
+:root[data-appearance="glass"] .agenda-glass-view .agenda-course {
+  background-color: color-mix(in srgb, var(--course-bg) 73%, transparent);
+  background-image: linear-gradient(145deg, var(--liquid-glint), transparent 42%, color-mix(in srgb, var(--course-accent) 7%, transparent));
+  border: 1px solid color-mix(in srgb, var(--course-accent) 18%, var(--liquid-edge));
+  box-shadow: inset 0 1px 1px var(--liquid-glint), inset 0 -1px 1px #ffffff25, 0 2px 7px color-mix(in srgb, var(--course-accent) 9%, transparent);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  border-radius: 13px;
+}
+:root[data-appearance="glass"] .calendar-glass-view .course-card.selected {
+  box-shadow: inset 0 0 0 1.5px var(--course-accent), inset 0 2px 1px var(--liquid-glint), 0 3px 9px #223a6012;
+}
+:root[data-appearance="glass"] .course-range-picker { background: var(--liquid-panel); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+:root[data-appearance="glass"] .material-dialog {
+  background: linear-gradient(145deg, #ffffff18, transparent 40%), color-mix(in srgb, var(--surface) 90%, transparent);
+  border-color: var(--liquid-edge); box-shadow: var(--shadow), inset 0 1px 0 var(--liquid-glint);
+}
+:root[data-background="custom"] .topbar { background: linear-gradient(color-mix(in srgb, var(--surface) 68%, transparent), transparent); }
+:root .appearance-settings .background-settings { margin-top: 20px; padding: 18px; background: color-mix(in srgb, var(--surface-soft) 50%, transparent); }
+
+@media (min-width:761px) and (max-width:1100px) {
+  :root .calendar-toolbar .preset-button { width: 40px; padding: 0; justify-content: center; }
+  :root .calendar-toolbar .preset-button :is(span,svg:last-child) { display: none; }
+  :root .calendar-toolbar .segmented { display: none; }
+}
+@media (max-width:760px) {
+  :root .calendar-toolbar { gap: 0; }
+  :root .calendar-toolbar .week-date { padding: 0 7px; }
+  :root .calendar-toolbar .week-date span { display: none; }
+  :root[data-appearance="glass"] .primary-navigation .nav-item { background-color: #ffffff08; box-shadow: inset 0 1px 0 #ffffff24; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-appearance="glass"] .primary-navigation .nav-item.active { background-color: transparent; box-shadow: none; }
+}
+@media (max-width:360px) {
+  :root .calendar-toolbar .week-control .icon-button { width: 34px; }
+  :root .calendar-toolbar .today-button { padding-inline: 9px; }
+  :root .calendar-toolbar .week-date { padding-inline: 5px; }
+}
+/* Opaque fallback never compromises reading or state distinction. */
+:root[data-appearance="solid"] button { -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (forced-colors:active) {
+  :root button { background-image: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media print {
+  :root .background-layer, :root .background-playback-notice { display: none; }
+  :root[data-appearance="glass"] .calendar-panel { background: white; box-shadow: none; }
+  :root[data-appearance="glass"] .calendar-glass-view .course-card { background: var(--course-bg); box-shadow: none; }
+}

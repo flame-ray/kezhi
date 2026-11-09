@@ -8,6 +8,8 @@ pub(crate) struct ScheduleSnapshot {
     pub courses: Vec<CourseMeeting>,
     pub presets: Vec<TimetablePreset>,
     pub active_preset_id: String,
+    #[serde(default)]
+    pub persistence_revision: u64,
     pub school_name: Option<String>,
     pub school_id: Option<String>,
     pub account_id: Option<String>,
@@ -94,6 +96,10 @@ pub(crate) struct LocalAccountProfile {
     pub login_name: String,
     pub label: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_url: Option<String>,
 }
 
 pub(crate) struct ScheduleStore {
@@ -176,15 +182,32 @@ impl ScheduleStore {
             .connection
             .lock()
             .map_err(|_| "本地数据库锁已损坏".to_string())?;
-        let transaction = connection.transaction().map_err(database_error)?;
+        let transaction = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(database_error)?;
+        // A request from a renderer being closed must never restore an older snapshot.
+        // Read and compare under the same write transaction as the complete replacement.
+        let stored_revision: Option<u64> = transaction.query_row(
+            "SELECT persistence_revision FROM schedule_state WHERE singleton = 1", [], |row| row.get(0),
+        ).optional().map_err(database_error)?;
+        if stored_revision.is_some_and(|revision| snapshot.persistence_revision < revision) {
+            return Err("SCHEDULE_REVISION_CONFLICT：数据库已有更新的课表，请重新读取后再保存。".into());
+        }
+        // Separate renderers can generate the same revision (for example after a
+        // clock rollback). Only identical content is an idempotent retry; a tied
+        // revision must not restore an older preset or resurrect deleted courses.
+        if snapshot.persistence_revision > 0
+            && stored_revision == Some(snapshot.persistence_revision)
+            && load_snapshot(&transaction)?.as_ref() != Some(snapshot)
+        {
+            return Err("SCHEDULE_REVISION_CONFLICT：同一版本的课表已由其他实例保存，请重新读取后再保存。".into());
+        }
 
         transaction
             .execute(
                 "INSERT INTO schedule_state (
                     singleton, active_preset_id, school_name, school_id, account_id,
                     academic_year, semester, student_grade, term_starts_on, teaching_starts_on, last_sync_at, reminders_enabled, default_reminder_minutes,
-                    selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json, student_life_json
-                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                    selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json, student_life_json, persistence_revision
+                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT(singleton) DO UPDATE SET
                     active_preset_id = excluded.active_preset_id,
                     school_name = excluded.school_name,
@@ -203,7 +226,8 @@ impl ScheduleStore {
                     course_exceptions_json = excluded.course_exceptions_json,
                     import_backup_json = excluded.import_backup_json,
                     exams_json = excluded.exams_json,
-                    student_life_json = excluded.student_life_json",
+                    student_life_json = excluded.student_life_json,
+                    persistence_revision = excluded.persistence_revision",
                 params![
                     snapshot.active_preset_id,
                     snapshot.school_name,
@@ -223,6 +247,7 @@ impl ScheduleStore {
                     backup_json,
                     exams_json,
                     student_life_json,
+                    snapshot.persistence_revision,
                 ],
             )
             .map_err(database_error)?;
@@ -291,7 +316,7 @@ impl ScheduleStore {
             .lock()
             .map_err(|_| "本地数据库锁已损坏".to_string())?;
         let mut statement = connection
-            .prepare("SELECT id, school_id, login_name, label, created_at FROM local_accounts ORDER BY created_at, id")
+            .prepare("SELECT id, school_id, login_name, label, created_at, login_url, schedule_url FROM local_accounts ORDER BY created_at, id")
             .map_err(database_error)?;
         let accounts = statement
             .query_map([], |row| {
@@ -301,6 +326,8 @@ impl ScheduleStore {
                     login_name: row.get(2)?,
                     label: row.get(3)?,
                     created_at: row.get(4)?,
+                    login_url: row.get(5)?,
+                    schedule_url: row.get(6)?,
                 })
             })
             .map_err(database_error)?
@@ -317,19 +344,23 @@ impl ScheduleStore {
             .map_err(|_| "本地数据库锁已损坏".to_string())?;
         connection
             .execute(
-                "INSERT INTO local_accounts (id, school_id, login_name, label, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                "INSERT INTO local_accounts (id, school_id, login_name, label, created_at, login_url, schedule_url)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT(id) DO UPDATE SET
                     school_id = excluded.school_id,
                     login_name = excluded.login_name,
                     label = excluded.label,
-                    created_at = excluded.created_at",
+                    created_at = excluded.created_at,
+                    login_url = excluded.login_url,
+                    schedule_url = excluded.schedule_url",
                 params![
                     account.id,
                     account.school_id,
                     account.login_name,
                     account.label,
-                    account.created_at
+                    account.created_at,
+                    account.login_url,
+                    account.schedule_url
                 ],
             )
             .map_err(database_error)?;
@@ -361,6 +392,8 @@ fn migrate_schema(connection: &Connection) -> Result<(), String> {
             )
             .map_err(database_error)?;
     }
+    add_column_if_missing(connection, "local_accounts", "login_url", "TEXT")?;
+    add_column_if_missing(connection, "local_accounts", "schedule_url", "TEXT")?;
 
     let mut statement = connection
         .prepare("PRAGMA table_info(schedule_state)")
@@ -416,9 +449,10 @@ fn migrate_schema(connection: &Connection) -> Result<(), String> {
     add_column_if_missing(connection, "schedule_state", "import_backup_json", "TEXT NOT NULL DEFAULT 'null'")?;
     add_column_if_missing(connection, "schedule_state", "exams_json", "TEXT NOT NULL DEFAULT '[]'")?;
     add_column_if_missing(connection, "schedule_state", "student_life_json", "TEXT NOT NULL DEFAULT 'null'")?;
+    add_column_if_missing(connection, "schedule_state", "persistence_revision", "INTEGER NOT NULL DEFAULT 0")?;
     connection
         .execute(
-            "UPDATE schema_meta SET value = '10' WHERE key = 'schema_version'",
+            "UPDATE schema_meta SET value = '12' WHERE key = 'schema_version'",
             [],
         )
         .map_err(database_error)?;
@@ -445,7 +479,7 @@ fn add_column_if_missing(
 fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, String> {
     let state = connection
         .query_row(
-            "SELECT active_preset_id, school_name, school_id, account_id, academic_year, semester, student_grade, term_starts_on, teaching_starts_on, last_sync_at, reminders_enabled, default_reminder_minutes, selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json, student_life_json
+            "SELECT active_preset_id, school_name, school_id, account_id, academic_year, semester, student_grade, term_starts_on, teaching_starts_on, last_sync_at, reminders_enabled, default_reminder_minutes, selection_assistant_json, grades_json, course_exceptions_json, import_backup_json, exams_json, student_life_json, persistence_revision
              FROM schedule_state WHERE singleton = 1",
             [],
             |row| {
@@ -468,6 +502,7 @@ fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, St
                     row.get::<_, String>(15)?,
                     row.get::<_, String>(16)?,
                     row.get::<_, String>(17)?,
+                    row.get::<_, u64>(18)?,
                 ))
             },
         )
@@ -492,6 +527,7 @@ fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, St
         backup_json,
         exams_json,
         student_life_json,
+        persistence_revision,
     )) = state
     else {
         return Ok(None);
@@ -600,6 +636,7 @@ fn load_snapshot(connection: &Connection) -> Result<Option<ScheduleSnapshot>, St
         courses,
         presets,
         active_preset_id,
+        persistence_revision,
         school_name,
         school_id,
         account_id,
@@ -637,6 +674,9 @@ fn valid_exam_time(value: &str) -> bool {
 }
 
 fn validate_snapshot(snapshot: &ScheduleSnapshot) -> Result<(), String> {
+    if snapshot.persistence_revision > 9_007_199_254_740_991 {
+        return Err("课表保存版本超出有效范围".into());
+    }
     if let Some(life) = &snapshot.student_life {
         if !life.is_object() || serde_json::to_vec(life).map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
             return Err("学习安排数据无效或超过 8 MB".into());
@@ -853,7 +893,46 @@ fn validate_account(account: &LocalAccountProfile) -> Result<(), String> {
     {
         return Err("本地账号档案格式无效".into());
     }
+    if let Some(login_url) = account.login_url.as_deref() {
+        let login = safe_account_url(login_url)?;
+        let host = login.host_str().ok_or("学校登录网址缺少域名")?;
+        if account.school_id != account_school_id(host) {
+            return Err("登录网址与此账号所属学校不一致".into());
+        }
+        if let Some(schedule_url) = account.schedule_url.as_deref() {
+            let schedule = safe_account_url(schedule_url)?;
+            if schedule.origin() != login.origin() {
+                return Err("课表网址必须属于已保存的学校网站".into());
+            }
+        }
+    } else if account.schedule_url.is_some() {
+        return Err("请先保存学校登录网址".into());
+    }
     Ok(())
+}
+
+fn safe_account_url(value: &str) -> Result<tauri::Url, String> {
+    if value.len() > 2048 { return Err("学校网址过长".into()); }
+    let url = tauri::Url::parse(value).map_err(|_| "学校网址无效".to_string())?;
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
+        || !url.host_str().is_some_and(|host| host.contains('.')) {
+        return Err("学校网址必须使用不含账号信息的 HTTPS 网址".into());
+    }
+    Ok(url)
+}
+
+// Must match resolveSchoolLoginUrl, including long-host IDs already used by saved credentials.
+fn account_school_id(host: &str) -> String {
+    if host == "jwgl.ndnu.edu.cn" { return "ndnu".into(); }
+    let mut normalized = String::new();
+    for character in host.chars() {
+        if character.is_ascii_alphanumeric() { normalized.push(character); }
+        else if !normalized.ends_with('-') { normalized.push('-'); }
+    }
+    let normalized = normalized.trim_matches('-');
+    if normalized.len() <= 57 { return format!("custom-{normalized}"); }
+    let hash = host.bytes().fold(2166136261_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(16777619));
+    format!("custom-{}-{hash:08x}", &normalized[..48])
 }
 
 fn safe_identifier(value: &str) -> bool {
@@ -927,6 +1006,7 @@ INSERT OR IGNORE INTO schema_meta (key, value) VALUES ('schema_version', '6');
 CREATE TABLE IF NOT EXISTS schedule_state (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     active_preset_id TEXT NOT NULL,
+    persistence_revision INTEGER NOT NULL DEFAULT 0,
     school_name TEXT,
     school_id TEXT,
     account_id TEXT,
@@ -980,7 +1060,9 @@ CREATE TABLE IF NOT EXISTS local_accounts (
     school_id TEXT NOT NULL,
     login_name TEXT NOT NULL DEFAULT '',
     label TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    login_url TEXT,
+    schedule_url TEXT
 );
 "#;
 
@@ -1048,6 +1130,7 @@ mod tests {
                 ],
             }],
             active_preset_id: "summer".into(),
+            persistence_revision: 0,
             school_name: Some("宁德师范学院".into()),
             school_id: Some("ndnu".into()),
             account_id: Some("account-1".into()),
@@ -1082,6 +1165,117 @@ mod tests {
         let snapshot = sample_snapshot();
         store.save(&snapshot).unwrap();
         assert_eq!(store.load().unwrap(), Some(snapshot));
+    }
+
+    #[test]
+    fn restart_preserves_preset_edits_deletions_and_all_schedule_sections() {
+        let directory = std::env::temp_dir().join(format!("kezhi-restart-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("schedule.sqlite3");
+        let mut expected = sample_snapshot();
+        expected.persistence_revision = 1;
+        {
+            let store = ScheduleStore::open(&path).unwrap();
+            store.save(&expected).unwrap();
+            let mut winter = expected.presets[0].clone();
+            winter.id = "winter".into(); winter.name = "冬季作息".into(); winter.periods[0].start = "08:00".into();
+            expected.presets.push(winter);
+            expected.active_preset_id = "winter".into();
+            expected.persistence_revision = 2;
+            expected.courses.clear(); expected.course_exceptions.clear();
+            expected.student_grade = Some(2);
+            expected.term_starts_on = Some("2026-09-07".into());
+            expected.reminder_settings.default_minutes = 30;
+            expected.exams = vec![sample_exam()];
+            expected.student_life = Some(serde_json::json!({"assignments":[{"id":"task","title":"习题","courseTitle":"数学","dueAt":"2026-11-09T20:00","note":"","reminderMinutes":60}]}));
+            store.save(&expected).unwrap();
+        }
+        {
+            let reopened = ScheduleStore::open(&path).unwrap();
+            assert_eq!(reopened.load().unwrap(), Some(expected.clone()));
+            expected.exams.clear(); expected.grades.clear();
+            expected.student_life = Some(serde_json::json!({"assignments":[]}));
+            expected.persistence_revision = 3;
+            reopened.save(&expected).unwrap();
+        }
+        {
+            let reopened = ScheduleStore::open(&path).unwrap();
+            assert_eq!(reopened.load().unwrap(), Some(expected));
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn stale_and_legacy_writes_cannot_replace_newer_preferences_or_resurrect_courses() {
+        let store = memory_store();
+        let mut old = sample_snapshot();
+        old.persistence_revision = 41;
+        store.save(&old).unwrap();
+        let mut current = old.clone();
+        current.presets[0].id = "winter".into();
+        current.presets[0].name = "冬季作息".into();
+        current.presets[0].periods[0].start = "08:00".into();
+        current.active_preset_id = "winter".into();
+        current.courses.clear();
+        current.course_exceptions.clear();
+        current.persistence_revision = 42;
+        store.save(&current).unwrap();
+        for revision in [41, 0] {
+            old.persistence_revision = revision;
+            assert!(store.save(&old).unwrap_err().starts_with("SCHEDULE_REVISION_CONFLICT"));
+            assert_eq!(store.load().unwrap(), Some(current.clone()));
+        }
+        // A retry of an already committed snapshot is idempotent.
+        store.save(&current).unwrap();
+        assert_eq!(store.load().unwrap(), Some(current));
+    }
+
+    #[test]
+    fn equal_revision_cannot_reset_presets_or_resurrect_deleted_courses() {
+        let store = memory_store();
+        let mut older = sample_snapshot();
+        older.persistence_revision = 2001;
+        let mut current = older.clone();
+        current.presets[0].id = "winter".into();
+        current.presets[0].name = "冬季作息".into();
+        current.presets[0].periods[0].start = "08:00".into();
+        current.active_preset_id = "winter".into();
+        current.courses.clear();
+        current.course_exceptions.clear();
+        store.save(&current).unwrap();
+
+        // Two renderers may assign the same revision to different changes. Each
+        // stale part must be rejected even when all other fields are identical.
+        let mut stale_preset = current.clone();
+        stale_preset.presets = older.presets.clone();
+        stale_preset.active_preset_id = older.active_preset_id.clone();
+        let mut stale_courses = current.clone();
+        stale_courses.courses = older.courses.clone();
+        for stale in [&older, &stale_preset, &stale_courses] {
+            assert!(store.save(stale).unwrap_err().starts_with("SCHEDULE_REVISION_CONFLICT"));
+            assert_eq!(store.load().unwrap(), Some(current.clone()));
+        }
+        // The duplicate delivery of the exact committed payload is still safe.
+        store.save(&current).unwrap();
+        assert_eq!(store.load().unwrap(), Some(current));
+    }
+
+    #[test]
+    fn schema_eleven_and_unversioned_ipc_migrate_without_changing_saved_data() {
+        let store = memory_store();
+        let expected = sample_snapshot();
+        store.save(&expected).unwrap();
+        let connection = store.connection.into_inner().unwrap();
+        connection.execute_batch("ALTER TABLE schedule_state DROP COLUMN persistence_revision; UPDATE schema_meta SET value = '11' WHERE key = 'schema_version';").unwrap();
+        let upgraded = ScheduleStore::from_connection(connection).unwrap();
+        assert_eq!(upgraded.load().unwrap(), Some(expected.clone()));
+        let mut unversioned = serde_json::to_value(&expected).unwrap();
+        unversioned.as_object_mut().unwrap().remove("persistenceRevision");
+        assert_eq!(serde_json::from_value::<ScheduleSnapshot>(unversioned).unwrap(), expected);
+        let mut invalid = expected;
+        invalid.persistence_revision = 9_007_199_254_740_992;
+        assert!(upgraded.save(&invalid).unwrap_err().contains("版本"));
+        assert_eq!(upgraded.load().unwrap().unwrap().persistence_revision, 0);
     }
 
     #[test]
@@ -1170,7 +1364,7 @@ mod tests {
         let reopened = ScheduleStore::from_connection(connection).unwrap();
         assert_eq!(reopened.load().unwrap(), Some(original));
         let db = reopened.connection.lock().unwrap();
-        assert_eq!(db.query_row("SELECT value FROM schema_meta WHERE key = 'schema_version'", [], |row| row.get::<_, String>(0)).unwrap(), "10");
+        assert_eq!(db.query_row("SELECT value FROM schema_meta WHERE key = 'schema_version'", [], |row| row.get::<_, String>(0)).unwrap(), "12");
     }
 
     #[test]
@@ -1227,6 +1421,8 @@ mod tests {
             login_name: "20260001".into(),
             label: "主账号".into(),
             created_at: "2026-08-31T00:00:00.000Z".into(),
+            login_url: Some("https://jwgl.ndnu.edu.cn/jwglxt/xtgl/login_slogin.html".into()),
+            schedule_url: Some("https://jwgl.ndnu.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html".into()),
         };
         let second = LocalAccountProfile {
             id: "account-2".into(),
@@ -1234,6 +1430,8 @@ mod tests {
             login_name: "20260002".into(),
             label: "备用账号".into(),
             created_at: "2026-08-31T00:01:00.000Z".into(),
+            login_url: None,
+            schedule_url: None,
         };
         store.save_account(&first).unwrap();
         store.save_account(&second).unwrap();
@@ -1262,6 +1460,94 @@ mod tests {
         assert_eq!(accounts[0].id, "legacy-1");
         assert_eq!(accounts[0].login_name, "");
         assert_eq!(accounts[0].label, "legacy");
+        assert!(accounts[0].login_url.is_none());
+        assert!(accounts[0].schedule_url.is_none());
+    }
+
+    fn connected_account() -> LocalAccountProfile {
+        LocalAccountProfile {
+            id: "saved-account".into(), school_id: "custom-jw-example-edu-cn".into(),
+            login_name: "synthetic-student".into(), label: "测试账号".into(),
+            created_at: "2026-11-06T00:00:00.000Z".into(),
+            login_url: Some("https://jw.example.edu.cn/login".into()),
+            schedule_url: Some("https://jw.example.edu.cn/timetable?term=1".into()),
+        }
+    }
+
+    #[test]
+    fn saved_school_connection_survives_restart_and_update() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("kezhi-account-{}-{nonce}.sqlite3", std::process::id()));
+        let mut account = connected_account();
+        {
+            let store = ScheduleStore::open(&path).unwrap();
+            store.save_account(&account).unwrap();
+        }
+        {
+            let store = ScheduleStore::open(&path).unwrap();
+            assert_eq!(store.load_accounts().unwrap(), vec![account.clone()]);
+            account.schedule_url = Some("https://jw.example.edu.cn/timetable?term=2".into());
+            store.save_account(&account).unwrap();
+        }
+        {
+            let store = ScheduleStore::open(&path).unwrap();
+            assert_eq!(store.load_accounts().unwrap(), vec![account]);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn schema_ten_accounts_gain_urls_without_replacing_saved_profiles() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(SCHEMA).unwrap();
+        connection.execute_batch("ALTER TABLE local_accounts DROP COLUMN login_url; ALTER TABLE local_accounts DROP COLUMN schedule_url;
+            INSERT INTO local_accounts (id, school_id, login_name, label, created_at) VALUES ('legacy', 'custom-jw-example-edu-cn', 'synthetic-student', 'legacy', '2026-11-06');
+            UPDATE schema_meta SET value='10' WHERE key='schema_version';").unwrap();
+        let store = ScheduleStore::from_connection(connection).unwrap();
+        let mut accounts = store.load_accounts().unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].login_name, "synthetic-student");
+        assert!(accounts[0].login_url.is_none());
+        assert!(accounts[0].schedule_url.is_none());
+        accounts[0].login_url = Some("https://jw.example.edu.cn/login".into());
+        store.save_account(&accounts[0]).unwrap();
+        assert_eq!(store.load_accounts().unwrap(), accounts);
+        let db = store.connection.lock().unwrap();
+        assert_eq!(db.query_row("SELECT value FROM schema_meta WHERE key='schema_version'", [], |r| r.get::<_, String>(0)).unwrap(), "12");
+    }
+
+    #[test]
+    fn invalid_connection_urls_cannot_overwrite_saved_account() {
+        let store = memory_store();
+        let account = connected_account();
+        store.save_account(&account).unwrap();
+        for (login, page) in [
+            (Some("http://jw.example.edu.cn/login"), None),
+            (Some("https://student:secret@jw.example.edu.cn/login"), None),
+            (Some("https://foreign.example.edu.cn/login"), None),
+            (Some("https://jw.example.edu.cn/login"), Some("https://foreign.example.edu.cn/timetable")),
+            (Some("https://jw.example.edu.cn/login"), Some("https://jw.example.edu.cn:8443/timetable")),
+            (None, Some("https://jw.example.edu.cn/timetable")),
+        ] {
+            let mut invalid = account.clone();
+            invalid.login_url = login.map(str::to_string);
+            invalid.schedule_url = page.map(str::to_string);
+            assert!(store.save_account(&invalid).is_err());
+            assert_eq!(store.load_accounts().unwrap(), vec![account.clone()]);
+        }
+    }
+
+    #[test]
+    fn account_host_identity_matches_existing_long_and_catalogued_ids() {
+        assert_eq!(account_school_id("jwgl.ndnu.edu.cn"), "ndnu");
+        assert_eq!(account_school_id("jw.example.edu.cn"), "custom-jw-example-edu-cn");
+        let host = format!("{}.example.edu.cn", "a".repeat(55));
+        assert_eq!(account_school_id(&host), "custom-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-d8f645c3");
+        let mut account = connected_account();
+        account.school_id = "custom-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-d8f645c3".into();
+        account.login_url = Some(format!("https://{host}/login"));
+        account.schedule_url = None;
+        assert!(validate_account(&account).is_ok());
     }
 
     #[test]

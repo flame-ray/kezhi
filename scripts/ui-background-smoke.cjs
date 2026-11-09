@@ -142,7 +142,7 @@ const output = 'tmp/ui-background';
         const { saveBackground } = await import('/src/backgrounds/backgroundStore.ts');
         const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
         const asset = await prepareBackground(new File([blob], 'synthetic-wallpaper.png', { type: 'image/png' }));
-        await saveBackground({ asset, settings: { dim: .25, blur: 0, fit: 'cover', motion: true }, updatedAt: Date.now() });
+        await saveBackground({ asset, settings: { dim: .25, blur: 0, fit: 'cover', motion: true, surfaceOpacity: .58 }, updatedAt: Date.now() });
       }, png);
       await page.reload();
       await page.waitForFunction(() => document.documentElement.dataset.background === 'custom');

@@ -30,13 +30,15 @@ export function useReleaseCheck(): ReleaseCheckState {
   const [preferences, setPreferences] = useState(loadPreferences);
   const preferencesRef = useRef(preferences);
   const [checking, setChecking] = useState(false);
+  const [storageError, setStorageError] = useState<string>();
   const active = useRef<{ controller: AbortController; automatic: boolean } | undefined>(undefined);
   const mounted = useRef(true);
   const save = useCallback((update: (previous: ReleaseCheckPreferences) => ReleaseCheckPreferences) => {
     const next = update(preferencesRef.current);
     preferencesRef.current = next;
     setPreferences(next);
-    try { localStorage.setItem(RELEASE_CHECK_STORAGE_KEY, JSON.stringify(next)); } catch { /* Keep a working in-memory check even when local storage is unavailable. */ }
+    try { localStorage.setItem(RELEASE_CHECK_STORAGE_KEY, JSON.stringify(next)); setStorageError(undefined); }
+    catch { setStorageError('更新偏好未能保存，重启后可能恢复原设置，请检查本机存储空间。'); }
   }, []);
 
   const run = useCallback(async (automatic: boolean, signal?: AbortSignal): Promise<ReleaseInfo> => {
@@ -94,5 +96,5 @@ export function useReleaseCheck(): ReleaseCheckState {
   }, [available, platform, preferences.enabled, run]);
 
   const newRelease = useMemo(() => preferences.latest && isNewerVersion(preferences.latest.version, version) ? preferences.latest : undefined, [preferences.latest]);
-  return { available, enabled: available && preferences.enabled, setEnabled, checking, lastCheckedAt: preferences.lastSuccessAt, error: preferences.error, newRelease, checkNow };
+  return { available, enabled: available && preferences.enabled, setEnabled, checking, lastCheckedAt: preferences.lastSuccessAt, error: storageError ?? preferences.error, newRelease, checkNow };
 }

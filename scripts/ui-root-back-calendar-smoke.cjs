@@ -39,7 +39,9 @@ const out=path.resolve('tmp/ui-root-back-calendar');fs.mkdirSync(out,{recursive:
   await back();await settle();assert.equal(await homes(),2);await back();await settle();assert.equal(await homes(),3);
   console.log('PASS background transition and settings navigation reset the pending exit');
   await page.evaluate(()=>window.failHome=true);await back();await back();await settle();assert.match(await page.locator('.material-snackbar').textContent(),/无法返回桌面/);await page.evaluate(()=>window.failHome=false);
-  await nav.getByRole('button',{name:'今天',exact:true}).click();await settle();await page.getByRole('button',{name:'考试中心',exact:true}).click();await settle();
+  await nav.getByRole('button',{name:'今天',exact:true}).click();await settle();
+  await page.getByRole('button',{name:'课表工具',exact:true}).click();
+  await page.getByRole('dialog',{name:'课表工具',exact:true}).getByRole('button',{name:'考试中心',exact:true}).click();await settle();
   await page.getByRole('button',{name:'添加考试',exact:true}).click();await settle();await back();await settle();assert.equal(await page.getByRole('dialog').count(),0);assert.equal(await page.getByRole('heading',{name:'考试中心',exact:true}).count(),1);
   console.log('PASS failed home action is visible; exam editor back stays inside exams');
   await page.getByRole('button',{name:'导入考试 ICS',exact:true}).click();await settle();

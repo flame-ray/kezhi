@@ -1,0 +1,58 @@
+/* Settings use grouped rows; details keep less frequent controls out of the first view. */
+:root .settings-minimal .settings-body { display: flex; flex-direction: column; gap: 24px; padding: 8px 24px 24px; }
+:root .settings-minimal .settings-body > * { flex-shrink: 0; }
+:root .settings-minimal .dialog-header { padding-bottom: 16px; }
+:root .settings-minimal .settings-group-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 4px 10px; }
+:root .settings-minimal .settings-group-heading h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.015em; }
+:root .settings-minimal .settings-group-heading > span { color: var(--muted); font-size: 11px; }
+:root .settings-minimal .settings-developer { min-width: 0; padding: 0; }
+:root .settings-minimal .settings-contact-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 0; border-radius: 20px 20px 0 0; overflow: hidden; background: color-mix(in srgb,var(--surface) 56%,transparent); }
+:root .settings-minimal .settings-contact-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 12px 14px; min-width: 0; width: 100%; border: 0; border-radius: 0; background: transparent; background-image: none; box-shadow: none; text-align: left; color: var(--text); }
+:root .settings-minimal .settings-contact-item + .settings-contact-item { border-top: 1px solid color-mix(in srgb,var(--outline) 50%,transparent); }
+:root .settings-minimal .settings-contact-item > span { flex: 0 0 28px; color: var(--muted); font-size: 11px; }
+:root .settings-minimal .settings-contact-item strong { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: 12px; font-weight: 500; user-select: text; }
+:root .settings-minimal .settings-contact-item svg { flex: none; width: 15px; height: 15px; color: var(--muted); }
+:root .settings-minimal .settings-release-row { display: flex; align-items: center; gap: 6px; padding: 10px 12px 12px 14px; border-radius: 0 0 20px 20px; border-top: 1px solid color-mix(in srgb,var(--outline) 50%,transparent); background: color-mix(in srgb,var(--surface) 56%,transparent); }
+:root .settings-minimal .settings-release-row > span { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+:root .settings-minimal .settings-release-row strong { font-size: 12px; font-weight: 600; }
+:root .settings-minimal .settings-release-row small { font-size: 10px; color: var(--muted); }
+:root .settings-minimal .settings-release-row .soft-button { font-size: 11px; padding: 7px 10px; min-height: 36px; }
+:root .settings-minimal .settings-release-row .icon-button { width: 36px; height: 36px; }
+:root .settings-minimal .settings-release-row svg { width: 15px; height: 15px; }
+:root .settings-minimal .settings-list { border-radius: 22px; overflow: hidden; background: color-mix(in srgb,var(--surface) 62%,transparent); }
+:root .settings-minimal .settings-list .settings-toggle-card,
+:root .settings-minimal .settings-disclosure-content .settings-toggle-card { margin: 0; padding: 14px 16px; min-height: 56px; border: 0; border-radius: 0; background: transparent; background-image: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root .settings-minimal .settings-list .settings-toggle-card + .settings-toggle-card { border-top: 1px solid color-mix(in srgb,var(--outline) 50%,transparent); }
+:root .settings-minimal .settings-toggle-card .settings-icon { background: transparent; box-shadow: none; width: 24px; height: 28px; padding: 0; border: 0; }
+:root .settings-minimal .settings-toggle-card .settings-icon svg { width: 20px; height: 20px; stroke-width: 1.7px; }
+:root .settings-minimal .settings-toggle-copy strong { font-size: 13px; font-weight: 500; }
+:root .settings-minimal .settings-toggle-copy small { font-size: 11px; line-height: 1.5; }
+:root .settings-minimal .settings-toggle-card > small { font-size: 11px; color: var(--muted); }
+:root .settings-minimal .settings-toggle-card > svg:last-child { width: 15px; height: 15px; color: var(--muted); }
+:root .settings-minimal .settings-disclosure { border-radius: 22px; overflow: hidden; background: color-mix(in srgb,var(--surface) 62%,transparent); }
+:root .settings-minimal .settings-disclosure > summary { display: flex; align-items: center; gap: 12px; list-style: none; padding: 17px 16px; min-height: 56px; cursor: pointer; font-size: 13px; }
+:root .settings-minimal summary::-webkit-details-marker { display: none; }
+:root .settings-minimal .settings-disclosure > summary > svg:first-child { width: 21px; height: 21px; color: var(--primary); }
+:root .settings-minimal .settings-disclosure > summary > span { flex: 1; font-weight: 500; }
+:root .settings-minimal .settings-disclosure > summary > small { color: var(--muted); font-size: 11px; }
+:root .settings-minimal summary > svg:last-child { width: 15px; height: 15px; color: var(--muted); transition: transform 220ms cubic-bezier(.2,.8,.2,1); }
+:root .settings-minimal details[open] > summary > svg:last-child { transform: rotate(90deg); }
+:root .settings-minimal .settings-disclosure-content { padding-bottom: 12px; border-top: 1px solid color-mix(in srgb,var(--outline) 50%,transparent); background: transparent; }
+:root .settings-minimal details[open] > .settings-disclosure-content { animation: settings-reveal 180ms ease-out; }
+:root .settings-minimal .settings-select-row { padding: 12px 16px; margin: 0; }
+:root .settings-minimal .settings-select-row strong { font-size: 12px; font-weight: 500; }
+:root .settings-minimal .settings-select-row select { font-size: 12px; }
+:root .settings-minimal .settings-test-notification { margin: 4px 16px 0; font-size: 12px; }
+:root .settings-minimal .settings-caption { font-size: 11px; color: var(--muted); line-height: 1.7; margin: 10px 16px 0; }
+:root .settings-minimal .settings-diagnostics { margin: 14px 16px 0; border-top: 1px solid var(--outline); }
+:root .settings-minimal .settings-diagnostics > summary { display: flex; justify-content: space-between; align-items: center; padding: 14px 0 4px; list-style: none; cursor: pointer; color: var(--muted); font-size: 12px; }
+:root .settings-minimal .settings-diagnostics .widget-status-panel { margin-top: 12px; }
+:root .settings-minimal .contact-copy-status { font-size: 11px; line-height: 1.6; min-height: 0; margin: 8px 6px 0; overflow-wrap: anywhere; user-select: text; }
+:root .settings-minimal .settings-disclosure-content .contact-copy-status { margin-inline: 16px; }
+:root .settings-minimal .settings-privacy-caption { margin: -6px 0 0; color: var(--muted); text-align: center; font-size: 11px; }
+:root .settings-minimal .dialog-footer { justify-content: flex-end; }
+:root .settings-minimal summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -4px; border-radius: 18px; }
+@keyframes settings-reveal { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+@media(max-width:400px) { :root .settings-minimal .settings-body { padding-inline: 18px; gap: 20px; } }
+@media(prefers-reduced-motion:reduce) { :root .settings-minimal details[open] > .settings-disclosure-content { animation: none; } :root .settings-minimal summary > svg:last-child { transition: none; } }
+@media(forced-colors:active) { :root .settings-minimal :is(.settings-list,.settings-disclosure,.settings-contact-grid,.settings-release-row) { background: Canvas; border: 1px solid CanvasText; } }

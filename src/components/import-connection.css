@@ -1,0 +1,20 @@
+.saved-connections { width: min(560px, 100%); display: grid; gap: 9px; text-align: left; }
+.saved-connections-heading { display: grid; gap: 5px; margin-bottom: 3px; }
+.saved-connections-heading strong { color: var(--text); font-size: 15px; }
+.saved-connections-heading small { color: var(--muted); font-size: 12px; }
+:root .saved-connection { display: flex; align-items: center; width: 100%; gap: 13px; min-height: 82px; padding: 15px; text-align: left; color: var(--text); border: 1px solid var(--outline); border-radius: 22px; background: var(--surface-soft); }
+:root .saved-connection.selected { border-color: color-mix(in srgb, var(--primary) 48%, var(--outline)); background: color-mix(in srgb, var(--primary) 7%, var(--surface-soft)); }
+.saved-connection > svg { flex-shrink: 0; width: 22px; height: 22px; color: var(--primary); }
+.saved-connection > span { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.saved-connection strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
+.saved-connection strong b { color: var(--primary); font-size: 10px; padding: 3px 7px; border-radius: 12px; background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.saved-connection small { font-size: 11px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.connection-summary { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--outline); border-radius: 18px; background: var(--surface-soft); }
+.connection-summary > span, .connection-summary > p { display: flex; align-items: center; gap: 7px; }
+.connection-summary svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--primary); }
+.connection-summary strong { color: var(--text); font-size: 12px; }
+.connection-summary > small { color: var(--muted); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+.connection-summary > p { margin: 3px 0 0; color: var(--primary); font-size: 12px; line-height: 1.5; }
+.connection-credential-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.import-dialog .credential-actions > label { flex: 1 1 220px; }
+@media (max-width: 420px) { .saved-connection { gap: 9px; padding: 12px; } .saved-connection strong { font-size: 13px; } }

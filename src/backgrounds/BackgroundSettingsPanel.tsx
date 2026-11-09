@@ -16,7 +16,7 @@ export function BackgroundSettingsPanel() {
 
   return <section className="background-settings" aria-labelledby="background-settings-title">
     <div className="settings-section-heading">
-      <div><h3 id="background-settings-title">你的背景</h3><p>让照片与动态光影，透过玻璃。</p></div>
+      <div><h3 id="background-settings-title">背景</h3><p>照片、实况与循环视频。</p></div>
       <span className="background-local-badge"><Icon name="shield" />仅本机</span>
     </div>
     <div className="background-preview" data-custom={!!asset}>
@@ -41,7 +41,7 @@ export function BackgroundSettingsPanel() {
       <button className="secondary-button" type="button" disabled={disabled} onClick={() => input.current?.click()}><Icon name="upload" />{busy ? "正在处理…" : asset ? "更换图片或视频" : "选择图片或视频"}</button>
       {asset && <button className="background-reset-button" type="button" disabled={disabled} onClick={() => setConfirmReset(value => !value)}>恢复默认</button>}
     </div>
-    <p className="background-help">支持照片、GIF、MP4 / WebM，以及含视频片段的实况照片。苹果实况照片请先导出为视频；原始 HEIC 和不支持的编码会给出提示。所有素材只保存在本机，不上传。</p>
+    <details className="background-format-help"><summary>支持的格式</summary><p className="background-help">照片、GIF、MP4 / WebM，以及含视频片段的实况照片。苹果实况照片请先导出为视频；不支持的格式会提示。素材仅保存在本机。</p></details>
     {confirmReset && <div className="background-reset-confirm" role="group" aria-label="确认恢复默认背景">
       <p>恢复默认光影背景？仅移除应用内的副本，不会删除相册里的原文件。</p>
       <div><button type="button" onClick={() => setConfirmReset(false)}>保留当前</button><button type="button" disabled={disabled} onClick={async () => {
@@ -50,6 +50,11 @@ export function BackgroundSettingsPanel() {
     </div>}
     {asset && <fieldset className="background-controls" disabled={disabled}>
       <legend className="background-visually-hidden">背景显示</legend>
+      <label className="background-range"><span>界面透光 <output>{Math.round((1-settings.surfaceOpacity) * 100)}%</output></span>
+        <input type="range" min="0.06" max="0.7" step="0.01" value={Number((1-settings.surfaceOpacity).toFixed(2))} aria-label="界面透光程度"
+          onChange={event => previewSettings({ surfaceOpacity: 1-Number(event.target.value) })} onPointerUp={commit} onPointerCancel={commit} onKeyUp={commit} onBlur={commit} />
+        <small>玻璃和简洁模式都适用。透光越高，背景越明显。</small>
+      </label>
       <label className="background-range"><span>柔光遮罩 <output>{Math.round(settings.dim * 100)}%</output></span>
         <input type="range" min="0" max="0.75" step="0.01" value={settings.dim} aria-label="背景柔光遮罩"
           onChange={event => previewSettings({ dim: Number(event.target.value) })} onPointerUp={commit} onPointerCancel={commit} onKeyUp={commit} onBlur={commit} />

@@ -39,7 +39,7 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1425';
       return {page,context,mount};
     };
     const {page,context,mount}=await open('android');
-    await page.waitForFunction(()=>window.checkCalls===1 && !window.releaseCheck.checking);
+    await page.waitForFunction(()=>window.checkCalls===1 && !window.releaseCheck.checking && window.releaseCheck.newRelease);
     assert.equal(await page.evaluate(()=>window.releaseCheck.newRelease.version),'19.0.0');
     const foreground=async()=>{await page.evaluate(()=>{window.fakeVisible=false;document.dispatchEvent(new Event('visibilitychange'));window.fakeVisible=true;document.dispatchEvent(new Event('visibilitychange'));});await page.waitForTimeout(100);};
     await foreground();assert.equal(await page.evaluate(()=>window.checkCalls),1);

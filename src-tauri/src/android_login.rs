@@ -20,6 +20,24 @@ pub(crate) struct OpenRequest<'a> {
     pub(crate) mode: &'a str,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RefreshRequest<'a> {
+    pub(crate) url: &'a str,
+    pub(crate) allowed_host: &'a str,
+    pub(crate) school_id: &'a str,
+    pub(crate) account_id: &'a str,
+    pub(crate) mode: &'a str,
+    pub(crate) schedule_url: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NativeRefreshResult {
+    pub(crate) page_snapshot: String,
+    pub(crate) current_url: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct NativeLoginStatus {
@@ -60,6 +78,14 @@ pub(crate) struct NativeCredentialStatus {
 }
 
 impl<R: Runtime> AndroidSchoolLogin<R> {
+    pub(crate) fn refresh(&self, request: RefreshRequest<'_>) -> Result<NativeRefreshResult, String> {
+        self.0.run_mobile_plugin("refresh", request).map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn cancel_refresh(&self) -> Result<(), String> {
+        self.0.run_mobile_plugin::<()>("cancelRefresh", ()).map_err(|error| error.to_string())
+    }
+
     pub(crate) fn open(&self, request: OpenRequest<'_>) -> Result<(), String> {
         self.0
             .run_mobile_plugin::<()>("open", request)

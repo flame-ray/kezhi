@@ -57,6 +57,7 @@ class SchoolLoginOpenArgs {
   lateinit var schoolId: String
   lateinit var accountId: String
   lateinit var mode: String
+  var scheduleUrl: String? = null
 }
 
 @InvokeArg
@@ -93,6 +94,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   private val approvedLoginHosts = mutableSetOf<String>()
   private var pendingNavigation: android.app.AlertDialog? = null
   private var openingLogin = false
+  private var savedRefresh: SavedPortalRefresh? = null
 
   @Command
   fun open(invoke: Invoke) {
@@ -110,7 +112,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     activity.runOnUiThread {
-      if (openingLogin) {
+      if (openingLogin || savedRefresh != null) {
         invoke.reject("正在切换学校账号，请稍后重试")
         return@runOnUiThread
       }
@@ -143,8 +145,9 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         CookieManager.getInstance().removeAllCookies {
           CookieManager.getInstance().flush()
           activity.runOnUiThread {
-            ownership.edit().putString("owner", owner).putString("host", allowedHost).putStringSet("hosts", setOf(allowedHost)).apply()
-            createLoginDialog(args.url, invoke)
+            if (ownership.edit().putString("owner", owner).putString("host", allowedHost).putStringSet("hosts", setOf(allowedHost)).commit()) {
+              createLoginDialog(args.url, invoke)
+            } else invoke.reject("学校登录会话未能保存，请检查本机存储空间后重试")
             openingLogin = false
           }
         }
@@ -152,6 +155,93 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         createLoginDialog(args.url, invoke)
         openingLogin = false
       }
+    }
+  }
+
+  @Command
+  fun refresh(invoke: Invoke) {
+    val args = try { invoke.parseArgs(SchoolLoginOpenArgs::class.java) } catch (_: Exception) {
+      invoke.reject("已保存的学校连接无效，请重新保存网址")
+      return
+    }
+    val host = args.allowedHost.lowercase(Locale.ROOT)
+    if (!validIdentifier(args.schoolId) || !validIdentifier(args.accountId) || !SavedPortalPolicy.isAllowedUrl(args.url, setOf(host))) {
+      invoke.reject("已保存的学校网址未通过安全校验")
+      return
+    }
+    activity.runOnUiThread {
+      if (openingLogin || savedRefresh != null || dialog?.isShowing == true) {
+        invoke.reject("学校浏览器或另一项刷新正在使用，请先关闭后重试")
+        return@runOnUiThread
+      }
+      val ownership = activity.getSharedPreferences("kezhi_browser_owner", Activity.MODE_PRIVATE)
+      val owner = "${args.schoolId}:${args.accountId}:$host"
+      val sameOwner = ownership.getString("owner", null) == owner
+      val hosts = if (sameOwner) (ownership.getStringSet("hosts", emptySet()) ?: emptySet()) + host else setOf(host)
+      val page = args.scheduleUrl?.takeIf { it.isNotBlank() }
+      if (page != null && !SavedPortalPolicy.isAllowedUrl(page, hosts)) {
+        invoke.reject("已保存的课表页与学校连接不匹配，请打开连接重新导入一次")
+        return@runOnUiThread
+      }
+      openingLogin = true
+      confirmed = false
+      confirmedCookieHeader = ""
+      confirmedCurrentUrl = ""
+      confirmedUserAgent = ""
+      confirmedPageSnapshot = ""
+      disposeDialog()
+      currentSchoolId = args.schoolId
+      currentAccountId = args.accountId
+      allowedHost = host
+      currentMode = "schedule-page"
+      approvedLoginHosts.clear()
+      approvedLoginHosts.addAll(hosts)
+      val begin = begin@ {
+        if (!ownership.edit().putString("owner", owner).putString("host", host).putStringSet("hosts", hosts).commit()) {
+          openingLogin = false
+          invoke.reject("学校连接未能保存，请检查本机存储空间后重试")
+          return@begin
+        }
+        val operation = SavedPortalRefresh(activity, args.url, page, hosts,
+          readCredential = { loadCredential(args.schoolId, args.accountId) },
+          reserveLogin = {
+            val preferences = activity.getSharedPreferences("kezhi_portal_login_attempts", Activity.MODE_PRIVATE)
+            val key = credentialStorageKey(args.schoolId, args.accountId)
+            val now = System.currentTimeMillis()
+            val elapsed = now - preferences.getLong(key, 0)
+            if (elapsed in 0 until 60_000) false else preferences.edit().putLong(key, now).commit()
+          },
+          complete = { snapshot, url, error ->
+            savedRefresh = null
+            openingLogin = false
+            if (snapshot != null && url != null) {
+              confirmedPageSnapshot = snapshot
+              confirmedCurrentUrl = url
+              confirmedCookieHeader = readCookies(url)
+              confirmed = true
+              invoke.resolve(JSObject().put("pageSnapshot", snapshot).put("currentUrl", url))
+            } else invoke.reject(error ?: "课表刷新未完成，原课表未修改")
+          })
+        savedRefresh = operation
+        openingLogin = false
+        operation.start()
+      }
+      if (!sameOwner) {
+        val oldHosts = (ownership.getStringSet("hosts", emptySet()) ?: emptySet()) + ownership.getString("host", "").orEmpty() + hosts
+        for (oldHost in oldHosts.filter { it.isNotBlank() }) WebStorage.getInstance().deleteOrigin("https://$oldHost")
+        CookieManager.getInstance().removeAllCookies {
+          CookieManager.getInstance().flush()
+          activity.runOnUiThread { begin() }
+        }
+      } else begin()
+    }
+  }
+
+  @Command
+  fun cancelRefresh(invoke: Invoke) {
+    activity.runOnUiThread {
+      savedRefresh?.cancel()
+      invoke.resolve()
     }
   }
 
@@ -198,7 +288,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject("账号密码过长，无法写入系统保险库")
         return
       }
-      credentialPreferences.edit().putString(key, encryptCredential(key, payload)).apply()
+      check(credentialPreferences.edit().putString(key, encryptCredential(key, payload)).commit()) { "系统保险库未完成磁盘写入" }
       invoke.resolve()
     } catch (error: Exception) {
       invoke.reject("无法写入 Android 系统保险库", error)
@@ -229,8 +319,12 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       invoke.reject("学校或账号标识无效")
       return
     }
-    credentialPreferences.edit().remove(credentialStorageKey(args.schoolId, args.accountId)).apply()
-    invoke.resolve()
+    try {
+      check(credentialPreferences.edit().remove(credentialStorageKey(args.schoolId, args.accountId)).commit()) { "系统保险库未完成删除" }
+      invoke.resolve()
+    } catch (error: Exception) {
+      invoke.reject("无法从 Android 系统保险库删除凭据", error)
+    }
   }
 
   @SuppressLint("SetJavaScriptEnabled")
@@ -654,9 +748,11 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       .setMessage("学校页面希望跳转到：\n\n$host\n\n请核对这是学校的统一认证或教务域名。本次只允许这个域名，不会向它自动填充已保存的密码。")
       .setNegativeButton("取消") { _, _ -> statusText?.text = "已取消跳转到 $host" }
       .setPositiveButton("确认并继续") { _, _ ->
-        approvedLoginHosts.add(host)
-        activity.getSharedPreferences("kezhi_browser_owner", Activity.MODE_PRIVATE).edit().putStringSet("hosts", approvedLoginHosts.toSet()).apply()
-        view.loadUrl(uri.toString())
+        val nextHosts = approvedLoginHosts.toSet() + host
+        if (activity.getSharedPreferences("kezhi_browser_owner", Activity.MODE_PRIVATE).edit().putStringSet("hosts", nextHosts).commit()) {
+          approvedLoginHosts.add(host)
+          view.loadUrl(uri.toString())
+        } else statusText?.text = "学校跳转设置未能保存，请检查本机存储空间后重试"
       }
       .create()
     pendingNavigation?.show()

@@ -80,12 +80,13 @@ export function AssignmentEditor({ task, course, courses, remindersEnabled, onSa
     </form>
   </DialogSurface>;
 }
-export function UpdatesDialog({ autoRefresh, onAutoRefresh, updates, count, syncing, onCheck, onReview, onClose }: { autoRefresh: boolean; onAutoRefresh: (value: boolean) => void; updates?: SyncUpdates; count: number; syncing: boolean; onCheck: () => void; onReview: () => void; onClose: () => void }) {
+export function UpdatesDialog({ connection, autoRefresh, onAutoRefresh, updates, count, syncing, onCheck, onReview, onClose }: { connection?: React.ReactNode; autoRefresh: boolean; onAutoRefresh: (value: boolean) => void; updates?: SyncUpdates; count: number; syncing: boolean; onCheck: () => void; onReview: () => void; onClose: () => void }) {
   return <DialogSurface className="student-life-dialog updates-dialog" labelledBy="updates-title" onClose={onClose}>
     <Heading id="updates-title" title="课表变更通知" caption="保存检查结果，不会静默覆盖本地课程" close={onClose} />
     <div className="student-life-body">
-      <label className="switch-field"><input type="checkbox" checked={autoRefresh} onChange={e => onAutoRefresh(e.target.checked)} /><span>前台自动刷新课表</span></label>
-      <p className="life-note">打开应用时检查过期课表，前台每 30 分钟检查一次。Android 优先复用会话，过期后使用本机加密保存的账号密码尝试登录一次；验证码或失败需人工处理。仅已适配学校支持，关闭应用不保证检查。发现差异仍需确认，不会静默覆盖。</p>
+      {connection}
+      <label className="switch-field"><input type="checkbox" checked={autoRefresh} onChange={e => onAutoRefresh(e.target.checked)} /><span>每天自动检查一次</span></label>
+      <p className="life-note">每天首次在前台使用时检查，按本机日期计算。当天无论成功或失败，重新打开都不会再次自动登录；不同账号和学期分别记录。手动检查随时可用，也会记作当天已检查。Android 使用本机保存的网站、账号密码和课表页面连接；验证码等仍需人工处理。关闭应用不保证检查，发现差异仍需确认。</p>
       <p className="life-note">{updates?.checkedAt ? `最近检查：${new Date(updates.checkedAt).toLocaleString('zh-CN')}` : '尚无成功检查记录'}</p>
       {updates?.error && <p className="life-warning" role="alert">{updates.error}<br />旧课表仍保留，不能据此确认课表已是最新。</p>}
       {count > 0 ? <article className="assignment-card"><h3>{count} 项变化待确认</h3><p>逐项比较教室、时间、周次及教师，选择学校版本或保留本地。</p><button className="primary-button" onClick={onReview}>查看变更并确认</button></article> : <p className="life-empty">暂无待确认的变更</p>}

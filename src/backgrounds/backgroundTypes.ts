@@ -3,10 +3,11 @@ export interface BackgroundSettings {
   blur: number;
   fit: 'cover' | 'contain';
   motion: boolean;
+  surfaceOpacity: number;
 }
 
 export const DEFAULT_BACKGROUND_SETTINGS: Readonly<BackgroundSettings> = Object.freeze({
-  dim: .18, blur: 0, fit: 'cover', motion: true,
+  dim: .14, blur: 0, fit: 'cover', motion: true, surfaceOpacity: .58,
 });
 
 export interface BackgroundAsset {
@@ -35,5 +36,6 @@ export function normalizeBackgroundSettings(value: unknown): BackgroundSettings 
     blur: finite(data.blur, DEFAULT_BACKGROUND_SETTINGS.blur, 20),
     fit: data.fit === 'contain' ? 'contain' : 'cover',
     motion: typeof data.motion === 'boolean' ? data.motion : true,
+    surfaceOpacity: Math.max(.3, finite(data.surfaceOpacity, DEFAULT_BACKGROUND_SETTINGS.surfaceOpacity, .94)),
   };
 }

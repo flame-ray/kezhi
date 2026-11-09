@@ -12,11 +12,11 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
     await page.goto(base);
     await page.locator('.create-action').waitFor();
     const test = async (name, run) => { await run(); console.log('PASS ' + name); };
-    const event = async (type, dx = 0) => page.locator('.import-action').evaluate((button, { type, dx }) => {
+    const event = async (type, dx = 0) => page.getByRole('button', { name: '课表工具', exact: true }).evaluate((button, { type, dx }) => {
       const box = button.getBoundingClientRect();
       button.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, isPrimary: true, pointerType: 'touch', button: 0, clientX: box.x + box.width / 2 + dx, clientY: box.y + box.height / 2 }));
     }, { type, dx });
-    const scale = () => page.locator('.import-action').evaluate(button => {
+    const scale = () => page.getByRole('button', { name: '课表工具', exact: true }).evaluate(button => {
       const matrix = new DOMMatrixReadOnly(getComputedStyle(button).transform);
       return matrix.m11;
     });
@@ -26,6 +26,7 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
       await event('pointercancel'); await page.waitForTimeout(200);
       assert(Math.abs(await scale() - 1) < .001);
       assert.equal(await page.locator('.touch-ripple, .import-dialog').count(), 0);
+      assert.equal(await page.locator('.schedule-tools-dialog').count(), 0);
     });
     await test('release rebounds once and has no retained animation', async () => {
       await event('pointerdown'); await page.waitForTimeout(160);

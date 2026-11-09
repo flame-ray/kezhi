@@ -8,6 +8,7 @@ export interface SchoolLoginRequest {
   schoolId: string;
   accountId: string;
   loginUrl?: string;
+  scheduleUrl?: string;
   purpose?: "schedule" | "schedule-page" | "selection";
 }
 
@@ -76,6 +77,11 @@ export function hideSchoolLogin(request: SchoolLoginRequest): Promise<void> {
 
 export function fetchSchoolSchedule(request: ScheduleFetchRequest): Promise<SchedulePayload> {
   return invoke<SchedulePayload>("fetch_school_schedule", { request });
+}
+
+/** Reopen the stored page and log in natively when needed; never returns passwords or cached snapshots. */
+export function refreshSavedSchoolPage(request: SchoolLoginRequest): Promise<PortalPageSnapshot> {
+  return invoke<PortalPageSnapshot>('refresh_saved_school_page', { request });
 }
 
 export function fetchPortalResource(request: PortalResourceRequest): Promise<PortalResourcePayload> {

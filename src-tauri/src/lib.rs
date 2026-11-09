@@ -6,11 +6,13 @@ mod database;
 mod app_updates;
 mod app_actions;
 mod member_sync;
+#[cfg(target_os = "windows")]
+mod saved_connection_windows;
 
 #[cfg(target_os = "android")]
 use android_login::{
     AndroidSchoolLogin, CredentialKeyRequest as AndroidCredentialKeyRequest,
-    OpenRequest as AndroidLoginOpenRequest, SaveCredentialRequest as AndroidSaveCredentialRequest,
+    OpenRequest as AndroidLoginOpenRequest, RefreshRequest as AndroidRefreshRequest, SaveCredentialRequest as AndroidSaveCredentialRequest,
 };
 use database::{LocalAccountProfile, ScheduleSnapshot as StoredScheduleSnapshot, ScheduleStore};
 use serde::{Deserialize, Serialize};
@@ -304,10 +306,15 @@ fn school_site(school_id: &str) -> Result<&'static SchoolSite, String> {
 
 fn resolve_login_site(request: &SchoolLoginRequest) -> Result<LoginSite, String> {
     if let Ok(site) = school_site(&request.school_id) {
+        let url = tauri::Url::parse(request.login_url.as_deref().unwrap_or(site.login_url))
+            .map_err(|_| "学校登录地址无效".to_string())?;
+        if url.scheme() != "https" || url.host_str() != Some(site.allowed_host) || url.port_or_known_default() != Some(443) || !url.username().is_empty() || url.password().is_some() {
+            return Err("学校网址与已保存的学校不一致".into());
+        }
         return Ok(LoginSite {
             id: site.id.into(),
             name: site.name.into(),
-            login_url: site.login_url.into(),
+            login_url: url.to_string(),
             allowed_host: site.allowed_host.into(),
         });
     }
@@ -347,6 +354,50 @@ fn checked_identifier(value: &str, label: &str) -> Result<String, String> {
         return Err(format!("{label}标识无效"));
     }
     Ok(value.to_owned())
+}
+
+/// Automatic refresh consumes the persisted account connection, not arbitrary request URLs.
+#[tauri::command]
+async fn refresh_saved_school_page(
+    app: tauri::AppHandle,
+    store: tauri::State<'_, ScheduleStore>,
+    request: SchoolLoginRequest,
+) -> Result<serde_json::Value, String> {
+    let account_id = checked_identifier(&request.account_id, "账号")?;
+    let account = store.load_accounts()?.into_iter()
+        .find(|account| account.id == account_id && account.school_id == request.school_id)
+        .ok_or_else(|| "未找到本机学校连接，请先保存一次网址和账号".to_string())?;
+    let login_url = account.login_url.as_deref()
+        .ok_or_else(|| "旧账号尚未保存学校网址，请在管理学校连接中补充一次".to_string())?;
+    let saved_request = SchoolLoginRequest {
+        school_id: account.school_id.clone(), account_id,
+        login_url: Some(login_url.to_owned()), purpose: Some("schedule-page".into()),
+    };
+    let site = resolve_login_site(&saved_request)?;
+    let origin = tauri::Url::parse(&site.login_url).map_err(|_| "保存的网址无效".to_string())?;
+    if let Some(page) = &account.schedule_url {
+        let page = tauri::Url::parse(page).map_err(|_| "保存的课表页网址无效".to_string())?;
+        if page.origin() != origin.origin() || !page.username().is_empty() || page.password().is_some() {
+            return Err("课表页面与保存的学校来源不一致，请重新绑定".into());
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            app.state::<AndroidSchoolLogin<tauri::Wry>>().refresh(AndroidRefreshRequest {
+                url: &site.login_url, allowed_host: &site.allowed_host,
+                school_id: &saved_request.school_id, account_id: &saved_request.account_id,
+                mode: "schedule-page", schedule_url: account.schedule_url.as_deref(),
+            })
+        }).await.map_err(|_| "自动读取课表已中断，请重试".to_string())??;
+        let current = tauri::Url::parse(&result.current_url).map_err(|_| "未读取到有效课表地址".to_string())?;
+        if current.origin() != origin.origin() { return Err("课表跳转到其他网站，请在登录页确认后重新绑定".into()); }
+        serde_json::from_str(&result.page_snapshot).map_err(|_| "课表页面读取不完整，请重试".into())
+    }
+    #[cfg(target_os = "windows")]
+    { saved_connection_windows::refresh(&app, &saved_request, account.schedule_url.as_deref()).await }
+    #[cfg(not(any(target_os = "android", target_os = "windows")))]
+    { let _ = (app, saved_request); Err("请在 Android 或 Windows 客户端使用已保存连接刷新".into()) }
 }
 
 fn checked_login_url(site: &SchoolSite) -> Result<tauri::Url, String> {
@@ -1440,6 +1491,7 @@ pub fn run() {
             school_login_status,
             hide_school_login,
             fetch_school_schedule,
+            refresh_saved_school_page,
             fetch_portal_resource,
             submit_portal_request,
             probe_portal_clock

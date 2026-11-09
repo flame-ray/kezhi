@@ -9,6 +9,10 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Shanghai' });
     await context.route('**/*', r => new URL(r.request().url()).origin === base ? r.continue() : r.abort());
     const page = await context.newPage(), errors = [];
+    const openGroups = async () => {
+      await page.getByRole('button', { name: '课表工具', exact: true }).click();
+      await page.getByRole('dialog', { name: '课表工具', exact: true }).getByRole('button', { name: '多人课表', exact: true }).click();
+    };
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(base);
     const share = await page.evaluate(async () => {
@@ -21,7 +25,7 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
     });
     await page.reload();
     const ownBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('kezhi.schedule.prototype.v2')).courses);
-    await page.getByRole('button', { name: '多人', exact: true }).click();
+    await openGroups();
     await page.getByLabel('新小组名称', { exact: true }).fill('宿舍');
     await page.getByRole('button', { name: '创建小组', exact: true }).click();
     await page.getByRole('button', { name: '成员管理', exact: true }).click();
@@ -49,7 +53,7 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
     await page.screenshot({ path: 'tmp/ui-groups/groups-320.png' });
     await page.getByRole('button', { name: '关闭多人课表', exact: true }).click();
     await page.reload();
-    await page.getByRole('button', { name: '多人', exact: true }).click();
+    await openGroups();
     await page.getByRole('button', { name: '成员管理', exact: true }).click();
     await page.getByRole('heading', { name: '小林', exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('kezhi.schedule.prototype.v2')).courses), ownBefore);

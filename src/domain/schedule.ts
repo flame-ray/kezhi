@@ -76,6 +76,8 @@ export interface WeekView {
 }
 
 export interface ScheduleSnapshot {
+  /** Local storage ordering only; never a school timestamp or exported preference. */
+  persistenceRevision?: number;
   courses: CourseMeeting[];
   presets: TimetablePreset[];
   activePresetId: string;

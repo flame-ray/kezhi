@@ -73,8 +73,8 @@ describe('atomic local background persistence', () => {
     const fixture = fakeDatabase();
     const store = createBackgroundStore(fixture.factory);
     await store.saveBackground(snapshot());
-    await store.saveBackground({ settings: { dim: 1, blur: 2, motion: false, fit: 'contain' }, updatedAt: 456 });
-    expect(await store.loadBackground()).toEqual({ asset: undefined, settings: { dim: .75, blur: 2, motion: false, fit: 'contain' }, updatedAt: 456 });
+    await store.saveBackground({ settings: { dim: 1, blur: 2, motion: false, fit: 'contain', surfaceOpacity: .42 }, updatedAt: 456 });
+    expect(await store.loadBackground()).toEqual({ asset: undefined, settings: { dim: .75, blur: 2, motion: false, fit: 'contain', surfaceOpacity: .42 }, updatedAt: 456 });
   });
   it('validates records before writing and does not silently erase corrupted data', async () => {
     const fixture = fakeDatabase();

@@ -4,6 +4,7 @@ import { Icon } from "../ui/Icon";
 import { DialogSurface } from "../ui/DialogSurface";
 
 interface TimetableDialogProps {
+  saveState: 'saving' | 'saved' | 'error';
   presets: TimetablePreset[];
   activeId: string;
   termStartsOn: string;
@@ -19,6 +20,7 @@ interface TimetableDialogProps {
 }
 
 export function TimetableDialog({
+  saveState,
   presets,
   activeId,
   termStartsOn,
@@ -38,8 +40,8 @@ export function TimetableDialog({
   return (
     <DialogSurface className="timetable-dialog" labelledBy="timetable-title" onClose={onClose}>
         <header className="dialog-header">
-          <div><span className="eyebrow">作息方案</span><h2 id="timetable-title">让时间适应你的学校</h2></div>
-          <button className="icon-button" onClick={onClose}><Icon name="close" /></button>
+          <div><span className="eyebrow">{active.name}</span><h2 id="timetable-title">作息与校历</h2></div>
+          <button className="icon-button" aria-label="关闭作息设置" onClick={onClose}><Icon name="close" /></button>
         </header>
 
         <div className="timetable-scroll">
@@ -61,7 +63,7 @@ export function TimetableDialog({
             </label>
           </div>
           <div className="term-date-setting">
-            <div><strong>正式上课日</strong><span>此前的格子不会显示课程、导出日历或安排提醒</span></div>
+            <div><strong>正式上课日</strong><span>此前的课程以淡色显示，不安排提醒或导出到日历</span></div>
             <label>
               <Icon name="today" />
               <input type="date" value={teachingStartsOn} min={termStartsOn} onChange={(event) => onTeachingStartChange(event.target.value)} />
@@ -72,7 +74,7 @@ export function TimetableDialog({
         <div className="preset-tabs">
 
           {presets.map((preset) => (
-            <button className={preset.id === activeId ? "active" : ""} key={preset.id} onClick={() => onActivate(preset.id)}>{preset.name}</button>
+            <button aria-pressed={preset.id === activeId} className={preset.id === activeId ? "active" : ""} key={preset.id} onClick={() => onActivate(preset.id)}>{preset.name}</button>
           ))}
           <button className="add-preset" onClick={onCreate}><Icon name="plus" />新方案</button>
         </div>
@@ -99,7 +101,7 @@ export function TimetableDialog({
 
         </div>
         <footer className="dialog-footer">
-          <span>修改会自动保存在本机</span>
+          <span role="status" aria-live="polite">{saveState === 'saving' ? '正在保存…' : saveState === 'error' ? '保存遇到问题，请查看顶部提示' : '已保存在本机'}</span>
           <div className="footer-actions">
             <button className="soft-button" disabled={!appendedPreset} onClick={() => appendedPreset && onChange(appendedPreset)}><Icon name="plus" />添加下一节</button>
             <button className="primary-button" onClick={onClose}>完成</button>

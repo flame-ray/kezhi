@@ -1,5 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CourseDetails } from "./components/CourseDetails";
+import { ScheduleTools, type ScheduleTool } from './components/ScheduleTools';
 import { BackgroundLayer } from "./backgrounds/BackgroundLayer";
 import { AssignmentEditor, AssignmentsDialog, DepartureDialog, UpdatesDialog } from './studentLife/StudentLifeDialogs';
 import { buildAssignmentReminders, parseAssignments, parseStudentLife, recordSchoolCheck, recordSyncReceipt, syncScope, type Assignment } from './studentLife/studentLife';
@@ -21,13 +22,16 @@ import { ImportWizard, type ImportWizardHandle } from "./components/ImportWizard
 import { SettingsDialog } from "./components/SettingsDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
 import { useReleaseCheck } from './updates/useReleaseCheck';
+import { connectionKey, loadSavedConnection, readRefreshedPortal } from './sync/savedConnection';
+import { DailySchoolCheck } from './sync/dailySchoolCheck';
+import { refreshSavedSchoolPage } from './platform/tauriBridge';
+import { SchoolConnectionCard } from './components/SchoolConnectionCard';
 import { ExamEditorDialog } from "./components/ExamEditorDialog";
 import { ExamsPage } from "./components/ExamsPage";
 import { ExamCalendarImportDialog } from './components/ExamCalendarImportDialog';
 import { mergeExams, parseExams, type ExamRecord } from "./exams/exams";
 import { buildExamReminders } from "./exams/examReminders";
 import "./exams/exams.css";
-import { SelectionAssistantPage } from "./components/SelectionAssistantPage";
 import { Sidebar } from "./components/Sidebar";
 import { SyncReviewDialog } from "./components/SyncReviewDialog";
 import { TimetableDialog } from "./components/TimetableDialog";
@@ -43,18 +47,15 @@ import { validateTimetablePreset } from "./domain/timetable";
 import { DEFAULT_TEACHING_START_KEY, DEFAULT_TERM_START_KEY, normalizeTeachingStartKey, normalizeTermStartKey } from "./domain/termDate";
 import { parseZhengfangSchedule } from "./importing/zhengfangAdapter";
 import { mergeIcsCourses } from "./importing/icsImport";
-import { resolveSchoolLoginUrl } from "./importing/schoolCatalog";
 import { resolveAppBackDestination } from "./navigation/backNavigation";
 import { installAndroidBackHandler, returnToAndroidHome } from "./platform/androidBack";
 import { createRootBackGate, ROOT_BACK_HINT, ROOT_BACK_WINDOW_MS } from './navigation/rootBack';
-import { fetchPortalResource, fetchSchoolSchedule, getSchoolLoginStatus, isTauriRuntime, loadScheduleSnapshot, openSchoolLogin, prepareSchoolSession, probePortalClock, readPortalPageSnapshot, saveScheduleSnapshot, submitPortalRequest, type SchoolLoginRequest } from "./platform/tauriBridge";
-import { clearScheduledCourseNotifications, clearScheduledSelectionNotifications, ensureNotificationPermission, replaceScheduledCourseNotifications, replaceScheduledSelectionNotifications, sendReminderTestNotification } from "./platform/notifications";
+import { fetchSchoolSchedule, getSchoolLoginStatus, prepareSchoolSession } from "./platform/tauriBridge";
+import { useSchedulePersistence } from './persistence/useSchedulePersistence';
+import { clearScheduledCourseNotifications, clearScheduledSelectionNotifications, ensureNotificationPermission, replaceScheduledCourseNotifications, sendReminderTestNotification } from "./platform/notifications";
 import { getRuntimeCapabilities } from "./platform/runtime";
 import { buildReminderSchedule, normalizeReminderSettings } from "./reminders/reminderSchedule";
-import { applySeatPayload, expireSelectionSchedule, markSelectionScheduleTriggered, nextMonitorDelaySeconds, normalizeSelectionAssistant, recordMonitorFailure, selectionSchedulePhase } from "./selection/selectionAssistant";
-import { defaultAutoGrabConfig, emptyGrabRun, renderSubmitBody, type GrabRunState } from "./selection/autoGrab";
-import { startAutoGrab, type GrabRunnerHandle, type GrabTransport } from "./selection/autoGrabRunner";
-import { calibrateClock, formatSkew, type ClockProbeResult } from "./selection/clockSync";
+import { normalizeSelectionAssistant } from "./selection/selectionAssistant";
 import { applyScheduleSyncPlan, createScheduleSyncPlan, type ScheduleSyncPlan, type SyncChoice } from "./sync/scheduleSync";
 import { Icon } from "./ui/Icon";
 import { MotionRegion, Presence } from "./ui/Motion";
@@ -67,30 +68,15 @@ import type { GroupsHandle } from './groups/GroupsDialog';
 import { useGroups } from './groups/useGroups';
 const GroupsDialog = lazy(() => import('./groups/GroupsDialog').then(module => ({ default: module.GroupsDialog })));
 
-const STORAGE_KEY = "kezhi.schedule.prototype.v2";
 const THEME_KEY = "kezhi.appearance.theme";
 function normalizeSnapshot(snapshot: ScheduleSnapshot): ScheduleSnapshot {
+  if (!Array.isArray(snapshot.courses) || !Array.isArray(snapshot.presets) || !snapshot.presets.length || !snapshot.presets.some(preset => preset.id === snapshot.activePresetId)) throw new Error('课表或作息数据损坏，未覆盖原数据');
   return { ...snapshot, studentLife: parseStudentLife(snapshot.studentLife), exams: parseExams(snapshot.exams), courseExceptions: normalizeCourseExceptions(snapshot.courseExceptions), ...normalizeAcademicCalendar(snapshot), reminderSettings: normalizeReminderSettings(snapshot.reminderSettings), selectionAssistant: normalizeSelectionAssistant(snapshot.selectionAssistant), grades: normalizeGrades(snapshot.grades) };
 }
-
-function saveCompatibilitySnapshot(snapshot: ScheduleSnapshot): boolean {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-    return true;
-  } catch {
-    return false;
-  }
-}
 type AppTheme = "light" | "dark";
-type PrimaryPage = "课表" | "今天" | "选课" | "成绩" | "考试";
+type PrimaryPage = "课表" | "今天" | "成绩" | "考试";
 
 function initialSnapshot(): ScheduleSnapshot {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) return normalizeSnapshot(JSON.parse(saved) as ScheduleSnapshot);
-  } catch {
-    // A corrupt prototype snapshot should never prevent the app from opening.
-  }
   return normalizeSnapshot({ courses: [], presets: defaultPresets, activePresetId: "summer", studentGrade: 1, termStartsOn: DEFAULT_TERM_START_KEY, teachingStartsOn: DEFAULT_TEACHING_START_KEY });
 }
 
@@ -107,10 +93,11 @@ function initialTheme(): AppTheme {
 export function App() {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const groupsRef = useRef<GroupsHandle>(null);
-  const [snapshot, setSnapshot] = useState<ScheduleSnapshot>(initialSnapshot);
+  const { snapshot, setSnapshot, backend: storageBackend, issue: storageIssue, saving: storageSaving, editable: storageReady, retry: retryStorage } = useSchedulePersistence(initialSnapshot, normalizeSnapshot);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const [lifeOpen, setLifeOpen] = useState<'departure' | 'assignments' | 'updates'>();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<{ task?: Assignment; course?: CourseMeeting }>();
   const [activePage, setActivePage] = useState<PrimaryPage>("课表");
   const [today, setToday] = useState(() => new Date());
@@ -132,7 +119,7 @@ export function App() {
   const [updateOpen, setUpdateOpen] = useState(false);
   const releaseCheck = useReleaseCheck();
   const [autoScheduleRefresh, setAutoScheduleRefresh] = useState(() => { try { return localStorage.getItem('kezhi.schedule.auto-refresh') !== 'false'; } catch { return true; } });
-  const autoRefreshAttempt = useRef({ scope: '', at: 0 });
+  const [dailySchoolCheck] = useState(() => new DailySchoolCheck(() => localStorage));
   const [editingExam, setEditingExam] = useState<ExamRecord | 'new'>();
   const [examImportOpen, setExamImportOpen] = useState(false);
   const [deletedExam, setDeletedExam] = useState<ExamRecord>();
@@ -149,16 +136,16 @@ export function App() {
   useEffect(() => { if (releaseCheck.newRelease && noticedRelease.current !== releaseCheck.newRelease.version) { noticedRelease.current = releaseCheck.newRelease.version; setToast(`发现课织 ${releaseCheck.newRelease.version}，点击首页版本提示或在设置中查看更新`); } }, [releaseCheck.newRelease]);
   useEffect(() => { if (groups.notice) setToast(groups.notice.text); }, [groups.notice]);
   const [syncing, setSyncing] = useState(false);
-  const [storageBackend, setStorageBackend] = useState<"loading" | "sqlite" | "local">(() => isTauriRuntime() ? "loading" : "local");
-  const [theme, setTheme] = useState<AppTheme>(initialTheme);
+  const [syncStage, setSyncStage] = useState('');
+  const [theme, setThemeState] = useState<AppTheme>(initialTheme);
+  const setTheme = (value: AppTheme | ((current: AppTheme) => AppTheme)) => {
+    const next = typeof value === 'function' ? value(theme) : value;
+    try { localStorage.setItem(THEME_KEY, next); setThemeState(next); }
+    catch { setToast('主题未能保存，请检查本机存储空间后重试'); }
+  };
   const syncInFlight = useRef(false);
   const reminderSyncGeneration = useRef(0);
   const reminderSyncQueue = useRef<Promise<void>>(Promise.resolve());
-  const selectionMonitorInFlight = useRef(false);
-  const selectionScheduleNotificationRef = useRef("");
-  const autoGrabHandleRef = useRef<GrabRunnerHandle | undefined>(undefined);
-  const autoGrabArmedRef = useRef("");
-  const [grabRun, setGrabRun] = useState<GrabRunState>(() => emptyGrabRun());
   const [scheduledReminderCount, setScheduledReminderCount] = useState(0);
   const importWizardRef = useRef<ImportWizardHandle>(null);
   const weekCalendarRef = useRef<WeekCalendarHandle>(null);
@@ -171,8 +158,8 @@ export function App() {
   const effectiveCourses = useMemo(() => resolveCourseOccurrences(snapshot.courses, snapshot.courseExceptions, calendar), [snapshot.courses, snapshot.courseExceptions, calendar]);
   const view = useMemo(() => buildWeekView(effectiveCourses, calendar, week), [effectiveCourses, calendar, week]);
   const preset = activePreset(snapshot);
-  const courseWidget = useCourseWidget(capabilities.platform === 'android' && storageBackend !== 'loading', effectiveCourses, calendar, preset);
-  useWidgetNavigation(capabilities.platform === 'android' && storageBackend !== 'loading' && !editingCourse && !editingGrade && !editingExam && !importOpen && !occurrenceOpen, target => {
+  const courseWidget = useCourseWidget(capabilities.platform === 'android' && storageReady, effectiveCourses, calendar, preset);
+  useWidgetNavigation(capabilities.platform === 'android' && storageReady && !editingCourse && !editingGrade && !editingExam && !importOpen && !occurrenceOpen, target => {
     const course = resolveWidgetCourse(target, effectiveCourses, calendar);
     if (!course) { setToast('这堂课已变更或删除，请查看最新课表'); return; }
     setSettingsOpen(false); setUpdateOpen(false); setCampusTarget(undefined);
@@ -186,7 +173,6 @@ export function App() {
   const openSelectedOccurrence = () => {
     if (selected && selectedBase) setOccurrenceOpen({ course: selectedBase, date: selected.occurrence?.originalDate ?? selectedDate ?? occurrenceDateKey(dateForCourse(calendar, week, selected.day)) });
   };
-  const selectionAssistant = normalizeSelectionAssistant(snapshot.selectionAssistant);
   const grades = normalizeGrades(snapshot.grades);
   const exams = useMemo(() => parseExams(snapshot.exams), [snapshot.exams]);
   const currentAcademicWeek = visibleAcademicWeek(today, calendar);
@@ -213,13 +199,10 @@ export function App() {
   }, []);
   const reminderSettings = normalizeReminderSettings(snapshot.reminderSettings);
   const hasCourses = snapshot.courses.length > 0;
-  const isLocalSchedule = snapshot.schoolName === "本地课表";
-  const termLabel = snapshot.academicYear && snapshot.semester
-    ? `${snapshot.academicYear}–${snapshot.academicYear + 1} 第${snapshot.semester === 1 ? "一" : "二"}学期`
-    : "尚未选择学期";
 
   appBackHandlerRef.current = () => {
     if (returningHome.current) return;
+    if (toolsOpen) { rootBackGate.current.reset(); setToolsOpen(false); return; }
     if (groupsOpen) { rootBackGate.current.reset(); groupsRef.current?.goBack(); return; }
     if (campusTarget) { rootBackGate.current.reset(); setCampusTarget(undefined); return; }
     if (editingAssignment) { rootBackGate.current.reset(); setEditingAssignment(undefined); return; }
@@ -278,11 +261,6 @@ export function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch {
-      // The active theme still applies even if storage is unavailable.
-    }
   }, [theme]);
 
   useEffect(() => {
@@ -314,57 +292,13 @@ export function App() {
   }, [capabilities.platform]);
 
   useEffect(() => {
-    if (!isTauriRuntime()) return;
-
-    let cancelled = false;
-    const initializeStorage = async () => {
-      try {
-        const stored = await loadScheduleSnapshot();
-        if (cancelled) return;
-        if (stored) {
-          setSnapshot(normalizeSnapshot(stored));
-        } else {
-          await saveScheduleSnapshot(snapshot);
-        }
-        if (!cancelled) setStorageBackend("sqlite");
-      } catch (error) {
-        if (cancelled) return;
-        setStorageBackend("local");
-        setToast(`SQLite 初始化失败，已使用兼容存储：${error instanceof Error ? error.message : String(error)}`);
-      }
-    };
-    void initializeStorage();
-    return () => { cancelled = true; };
-    // Only the first in-memory snapshot is used as a migration source.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    if (storageBackend === "loading") return;
-    const timeout = window.setTimeout(() => {
-      if (storageBackend === "sqlite") {
-        void saveScheduleSnapshot(snapshot).catch((error) => {
-          const fallbackSaved = saveCompatibilitySnapshot(snapshot);
-          setStorageBackend("local");
-          setToast(fallbackSaved
-            ? `SQLite 保存失败，已切换兼容存储：${error instanceof Error ? error.message : String(error)}`
-            : `本地保存失败，请立即导出备份：${error instanceof Error ? error.message : String(error)}`);
-        });
-      } else {
-        if (!saveCompatibilitySnapshot(snapshot)) setToast("本地保存失败，请立即导出 JSON 备份");
-      }
-    }, 220);
-    return () => window.clearTimeout(timeout);
-  }, [snapshot, storageBackend]);
-
-  useEffect(() => {
     if (!toast) return;
     const timeout = window.setTimeout(() => setToast(undefined), toast === ROOT_BACK_HINT ? ROOT_BACK_WINDOW_MS : 2800);
     return () => window.clearTimeout(timeout);
   }, [toast]);
 
   useEffect(() => {
-    if (storageBackend === "loading" || !capabilities.native) return;
+    if (!storageReady || !capabilities.native) return;
     const generation = ++reminderSyncGeneration.current;
     const timeout = window.setTimeout(() => {
       reminderSyncQueue.current = reminderSyncQueue.current
@@ -389,7 +323,7 @@ export function App() {
     return () => {
       window.clearTimeout(timeout);
     };
-  }, [calendar, capabilities.native, preset, reminderSettings.enabled, reminderSettings.defaultMinutes, effectiveCourses, exams, assignments, storageBackend]);
+  }, [calendar, capabilities.native, preset, reminderSettings.enabled, reminderSettings.defaultMinutes, effectiveCourses, exams, assignments, storageReady]);
 
   const changeWeek = (next: number) => {
     const safeWeek = Math.min(MAX_ACADEMIC_WEEK, Math.max(MIN_ACADEMIC_WEEK, next));
@@ -419,6 +353,7 @@ export function App() {
 
   const syncFromSchool = async (interactive: boolean) => {
     if (syncInFlight.current) return;
+    const snapshot = snapshotRef.current;
     const requestScope = syncScope(snapshot);
     if (!snapshot.schoolId || !snapshot.accountId || !snapshot.academicYear || !snapshot.semester) {
       if (interactive) {
@@ -434,57 +369,55 @@ export function App() {
       }
       return;
     }
-    if (snapshot.schoolId !== 'ndnu') {
-      if (interactive) {
-        setImportOpen(true);
-        setToast('该学校暂需在内置浏览器登录后读取课表；导入时会比较变更，原课表保持不变');
-      }
-      return;
-    }
+    // Reserve before any connection work. A failed login also counts for today;
+    // explicit manual checks are always allowed and renew the same daily record.
+    if (!dailySchoolCheck.begin(requestScope, { manual: interactive, lastSyncAt: snapshot.lastSyncAt })) return;
     syncInFlight.current = true;
     setSyncing(true);
+    setSyncStage('读取已保存连接…');
     try {
-      // Android reads a valid session first, then uses its native encrypted vault.
-      // Never expose the saved password to React or open a login page automatically.
-      if (capabilities.platform !== 'android') {
-      const loginRequest = { schoolId: snapshot.schoolId, accountId: snapshot.accountId };
-      await prepareSchoolSession(loginRequest);
-      let authenticated = false;
-      const attempts = capabilities.schoolLogin === "embedded-window" ? 180 : 4;
-      for (let attempt = 0; attempt < attempts; attempt += 1) {
-        await delay(650);
-        const status = await getSchoolLoginStatus(loginRequest);
-        if (status.authenticated) {
-          authenticated = true;
-          break;
-        }
-        if (!status.windowOpen) break;
-      }
-      if (!authenticated) {
-        if (syncScope(snapshotRef.current) === requestScope) setSnapshot(current => syncScope(current) === requestScope ? { ...current, studentLife: { assignments: current.studentLife?.assignments ?? [], updates: { ...(current.studentLife?.updates?.scope === requestScope ? current.studentLife.updates : { scope: requestScope, history: [] }), error: '学校登录已过期或需要验证，请重新登录后检查。' } } } : current);
-        if (interactive) {
-          setImportOpen(true);
-          setToast("学校登录已过期，请重新登录后导入");
-        }
-        return;
-      }
-      }
-      const payload = await fetchSchoolSchedule({
+      const connection = await loadSavedConnection(snapshot);
+      const request = {
         schoolId: snapshot.schoolId,
         accountId: snapshot.accountId,
+        loginUrl: connection.loginUrl,
+        scheduleUrl: connection.scheduleUrl,
+        purpose: snapshot.schoolId === 'ndnu' ? 'schedule' as const : 'schedule-page' as const,
         academicYear: snapshot.academicYear,
         semester: snapshot.semester,
-      });
-      const official = parseZhengfangSchedule(payload.rows);
-      if (!official.courses.length) throw new Error('本次未读取到有效课程，为避免误删，已保留原课表。请在学校页面核对后重新导入。');
-      if (official.warnings.length) throw new Error('部分官网课程无法完整识别，本次检查未覆盖课表。请在学校页面核对后重新导入。');
+      };
+      setSyncStage('连接学校并读取课表…');
+      let officialCourses: CourseMeeting[];
+      if (snapshot.schoolId === 'ndnu') {
+        if (capabilities.platform !== 'android') {
+          await prepareSchoolSession(request);
+          let authenticated = false;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            await delay(650);
+            const status = await getSchoolLoginStatus(request);
+            if (status.authenticated) { authenticated = true; break; }
+            if (!status.windowOpen) break;
+          }
+          if (!authenticated) await refreshSavedSchoolPage(request);
+        }
+        const official = parseZhengfangSchedule((await fetchSchoolSchedule(request)).rows);
+        if (!official.courses.length) throw new Error('本次未读取到有效课程，为避免误删，已保留原课表。请在学校页面核对后重新导入。');
+        if (official.warnings.length) throw new Error('部分官网课程无法完整识别，本次检查未覆盖课表。请在学校页面核对后重新导入。');
+        officialCourses = official.courses;
+      } else {
+        const page = await refreshSavedSchoolPage(request);
+        officialCourses = readRefreshedPortal(page, connection, snapshotRef.current.courses);
+      }
+      // A response from a connection that the user edited must not replace the new connection's data.
+      if (syncScope(snapshotRef.current) !== requestScope || connectionKey(await loadSavedConnection(snapshotRef.current)) !== connectionKey(connection)) return;
+      setSyncStage('核对课表变化…');
       const recommendation = suggestAcademicCalendar({
         schoolId: snapshot.schoolId,
         academicYear: snapshot.academicYear,
         semester: snapshot.semester,
         studentGrade: snapshot.studentGrade,
       });
-      const aligned = alignImportedWeeks(official.courses, recommendation.importWeekOffset);
+      const aligned = alignImportedWeeks(officialCourses, recommendation.importWeekOffset);
       if (!aligned.courses.length) throw new Error('校历对齐后没有有效课程，请核对年级和开学日期；原课表未修改。');
       if (syncScope(snapshotRef.current) !== requestScope) return;
       const latest = snapshotRef.current;
@@ -507,41 +440,37 @@ export function App() {
       const message = error instanceof Error ? error.message : String(error);
       if (syncScope(snapshotRef.current) === requestScope) setSnapshot(current => syncScope(current) === requestScope ? { ...current, studentLife: { assignments: current.studentLife?.assignments ?? [], updates: { ...(current.studentLife?.updates?.scope === requestScope ? current.studentLife.updates : { scope: requestScope, history: [] }), error: message.slice(0,500) } } } : current);
       if (interactive) {
-        if (/登录|会话|窗口/.test(message)) setImportOpen(true);
+        setLifeOpen('updates');
         setToast(message);
       }
     } finally {
       syncInFlight.current = false;
       setSyncing(false);
+      setSyncStage('');
     }
   };
 
   const handleSync = () => syncFromSchool(true);
 
   useEffect(() => {
-    if (storageBackend === "loading" || !autoScheduleRefresh || !capabilities.native || importOpen) return;
-    if (snapshot.schoolId !== 'ndnu' || !snapshot.accountId || !snapshot.academicYear || !snapshot.semester) return;
-    const lastSync = snapshot.lastSyncAt ? Date.parse(snapshot.lastSyncAt) : 0;
-    const stale = !Number.isFinite(lastSync) || Date.now() - lastSync >= 15 * 60 * 1000;
+    if (!storageReady || !autoScheduleRefresh || !capabilities.native || importOpen) return;
+    if (!snapshot.schoolId || !snapshot.accountId || !snapshot.academicYear || !snapshot.semester) return;
     const check = () => {
       if (document.visibilityState !== 'visible' || syncInFlight.current) return;
-      const previous = autoRefreshAttempt.current;
-      if (previous.scope === currentSyncScope && Date.now() - previous.at < 30 * 60 * 1000) return;
-      autoRefreshAttempt.current = { scope: currentSyncScope, at: Date.now() };
       void syncFromSchool(false);
     };
-    const timeout = stale ? window.setTimeout(check, 1800) : undefined;
-    const interval = window.setInterval(check, 30 * 60 * 1000);
-    const resume = () => { const success = snapshotRef.current.lastSyncAt ? Date.parse(snapshotRef.current.lastSyncAt) : 0; if (!success || Date.now() - success >= 30 * 60 * 1000) check(); };
-    document.addEventListener('visibilitychange', resume);
+    const timeout = window.setTimeout(check, 1800);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
     return () => {
-      if (timeout) window.clearTimeout(timeout);
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', resume);
+      window.clearTimeout(timeout);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
     };
-    // This startup check intentionally keys only on the persisted connection.
+    // `today` also advances at local midnight; the durable gate permits only one
+    // automatic attempt per account/term/day across focus events and restarts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageBackend, currentSyncScope, snapshot.lastSyncAt, autoScheduleRefresh, importOpen]);
+  }, [storageReady, currentSyncScope, autoScheduleRefresh, importOpen, today]);
 
   const saveCourse = (meeting: CourseMeeting) => {
     setSnapshot((current) => {
@@ -655,277 +584,16 @@ export function App() {
     }
   };
 
-  const portalRequest = (url: string): SchoolLoginRequest => {
-    const school = resolveSchoolLoginUrl(url);
-    if (!school?.loginUrl) throw new Error("请输入有效的 HTTPS 教务系统网址");
-    return {
-      schoolId: school.id,
-      accountId: snapshot.accountId ?? "selection-default",
-      loginUrl: school.loginUrl,
-      purpose: "selection",
-    };
-  };
-
-  const openSelectionPortal = async (url: string) => {
-    await openSchoolLogin(portalRequest(url));
-  };
-
-  const readSelectionPortal = async (url: string) => readPortalPageSnapshot(portalRequest(url));
-
-  const fetchSelectionResource = async (portalUrl: string, endpointUrl: string) => {
-    const payload = await fetchPortalResource({ ...portalRequest(portalUrl), endpointUrl });
-    return payload.body;
-  };
-
-  const grabClockEndpoint = useCallback(() => selectionAssistant.adapter?.monitorEndpoint
-    ?? selectionAssistant.adapter?.entryUrl
-    ?? selectionAssistant.portalUrl, [selectionAssistant.adapter?.entryUrl, selectionAssistant.adapter?.monitorEndpoint, selectionAssistant.portalUrl]);
-
-  const handleGrabRun = useCallback((next: GrabRunState) => {
-    setGrabRun(next);
-    const terminal = next.status === "done" || next.status === "stopped";
-    if (!terminal && !next.successIds.length) return;
-    setSnapshot((current) => {
-      const assistant = normalizeSelectionAssistant(current.selectionAssistant);
-      const changed = next.successIds.filter((id) => assistant.targets.some((target) => target.id === id && target.status !== "submitted"));
-      const shouldDisarm = terminal && assistant.autoGrab?.enabled;
-      if (!changed.length && !shouldDisarm) return current;
-      return {
-        ...current,
-        selectionAssistant: {
-          ...assistant,
-          targets: assistant.targets.map((target) => changed.includes(target.id) ? { ...target, status: "submitted" as const, lastMessage: "已自动抢到" } : target),
-          autoGrab: shouldDisarm && assistant.autoGrab
-            ? { ...assistant.autoGrab, enabled: false }
-            : assistant.autoGrab,
-        },
-      };
-    });
-  }, []);
-
-  const grabTransport = useMemo<GrabTransport>(() => ({
-    submit: async (target, template) => {
-      const payload = await submitPortalRequest({
-        ...portalRequest(selectionAssistant.portalUrl),
-        endpointUrl: template.endpointUrl,
-        method: template.method,
-        body: renderSubmitBody(template, target),
-        contentType: template.contentType,
-      });
-      return { status: payload.status, body: payload.body };
-    },
-    probeClock: async () => {
-      const result = await probePortalClock({ ...portalRequest(selectionAssistant.portalUrl), endpointUrl: grabClockEndpoint() });
-      return {
-        sentAt: result.localSentAt,
-        receivedAt: result.localReceivedAt,
-        serverTimeMs: result.serverDate ? Date.parse(result.serverDate) : undefined,
-      };
-    },
-    prewarm: async () => {
-      await prepareSchoolSession(portalRequest(selectionAssistant.portalUrl));
-    },
-  }), [grabClockEndpoint, selectionAssistant.portalUrl, snapshot.accountId]);
-
-  const startAutoGrabRun = useCallback((immediate: boolean) => {
-    if (!capabilities.native) {
-      setToast("自动抢课需要 Windows 或 Android 原生版");
-      return;
-    }
-    const assistant = normalizeSelectionAssistant(snapshot.selectionAssistant);
-    const config = assistant.autoGrab;
-    if (!config?.template?.endpointUrl) {
-      setToast("请先在第 5 步填写提交接口地址和参数模板");
-      return;
-    }
-    if (!immediate && !config.startsAt) {
-      setToast("请先设置开抢时间");
-      return;
-    }
-    if (!assistant.targets.length) {
-      setToast("请先添加要抢的课程");
-      return;
-    }
-    autoGrabHandleRef.current?.stop();
-    setGrabRun(emptyGrabRun(config.clockOffsetMs));
-    setSnapshot((current) => ({
-      ...current,
-      selectionAssistant: { ...normalizeSelectionAssistant(current.selectionAssistant), autoGrab: { ...config, enabled: !immediate } },
-    }));
-    autoGrabHandleRef.current = startAutoGrab({
-      config,
-      targets: assistant.targets,
-      transport: grabTransport,
-      onRun: handleGrabRun,
-      onNotice: setToast,
-      immediate,
-    });
-    setToast(immediate
-      ? "正在立即试跑；本次会向学校提交真实选课请求，但不会保存为定时任务"
-      : "自动抢课已部署，到点会自动提交；请保持应用在前台运行");
-  }, [capabilities.native, grabTransport, handleGrabRun, snapshot.selectionAssistant]);
-
-  const stopAutoGrabRun = useCallback(() => {
-    autoGrabHandleRef.current?.stop("已手动停止");
-    autoGrabHandleRef.current = undefined;
-    setSnapshot((current) => {
-      const assistant = normalizeSelectionAssistant(current.selectionAssistant);
-      if (!assistant.autoGrab?.enabled) return current;
-      return { ...current, selectionAssistant: { ...assistant, autoGrab: { ...assistant.autoGrab, enabled: false } } };
-    });
-  }, []);
-
-  const calibrateGrabClock = useCallback(async () => {
-    if (!capabilities.native) {
-      setToast("校时需要 Windows 或 Android 原生版");
-      return;
-    }
-    try {
-      const samples: ClockProbeResult[] = [];
-      for (let index = 0; index < 3; index += 1) {
-        const result = await probePortalClock({ ...portalRequest(selectionAssistant.portalUrl), endpointUrl: grabClockEndpoint() });
-        samples.push({
-          sentAt: result.localSentAt,
-          receivedAt: result.localReceivedAt,
-          serverTimeMs: result.serverDate ? Date.parse(result.serverDate) : undefined,
-        });
-        if (index < 2) await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-      const calibration = calibrateClock(samples);
-      if (calibration.source !== "server-date") {
-        setToast("没能读到学校服务器时间，请先在原生版里登录并打开选课页");
-        return;
-      }
-      setSnapshot((current) => {
-        const assistant = normalizeSelectionAssistant(current.selectionAssistant);
-        return {
-          ...current,
-          selectionAssistant: {
-            ...assistant,
-            autoGrab: {
-              ...(assistant.autoGrab ?? defaultAutoGrabConfig()),
-              clockOffsetMs: calibration.offsetMs,
-              clockCalibratedAt: calibration.calibratedAt,
-              autoCalibrate: true,
-            },
-          },
-        };
-      });
-      setToast(`已按学校服务器时间校准：${formatSkew(calibration.offsetMs)}（往返 ${calibration.rttMs} 毫秒）`);
-    } catch (error) {
-      setToast(`校时失败：${error instanceof Error ? error.message : String(error)}`);
-    }
-  }, [capabilities.native, grabClockEndpoint, selectionAssistant.portalUrl]);
-
-  useEffect(() => {
-    const assistant = selectionAssistant;
-    const endpoint = assistant.adapter?.monitorEndpoint;
-    if (!capabilities.native || !assistant.monitorEnabled || !endpoint || !assistant.portalUrl || assistant.targets.length === 0) return;
-    const wait = nextMonitorDelaySeconds(assistant.intervalSeconds, assistant.consecutiveFailures) * 1000;
-    const timer = window.setTimeout(() => {
-      if (selectionMonitorInFlight.current) return;
-      selectionMonitorInFlight.current = true;
-      void fetchSelectionResource(assistant.portalUrl, endpoint)
-        .then((body) => {
-          const result = applySeatPayload(assistant, body);
-          setSnapshot((current) => ({ ...current, selectionAssistant: applySeatPayload(normalizeSelectionAssistant(current.selectionAssistant), body).state }));
-          if (result.availableCount) setToast(`选课助手发现 ${result.availableCount} 门课程有余量，请前往官方页面确认`);
-        })
-        .catch((error) => {
-          const message = error instanceof Error ? error.message : String(error);
-          setSnapshot((current) => ({ ...current, selectionAssistant: recordMonitorFailure(normalizeSelectionAssistant(current.selectionAssistant), message) }));
-        })
-        .finally(() => { selectionMonitorInFlight.current = false; });
-    }, wait);
-    return () => window.clearTimeout(timer);
-    // Polling is rescheduled whenever the persisted monitor state changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [capabilities.native, selectionAssistant.adapter?.monitorEndpoint, selectionAssistant.consecutiveFailures, selectionAssistant.intervalSeconds, selectionAssistant.monitorEnabled, selectionAssistant.portalUrl, selectionAssistant.targets.length]);
-
+  // Selection is disabled in this edition. Preserve saved plans as historical data,
+  // but never mount a runner, polling loop, login request or scheduled submission.
   useEffect(() => {
     if (!capabilities.native) return;
-    const schedule = selectionAssistant.schedule;
-    const signature = schedule?.status === "scheduled" ? `${schedule.startsAt}:${schedule.preflightMinutes}` : "";
-    if (selectionScheduleNotificationRef.current === signature) return;
-    selectionScheduleNotificationRef.current = signature;
-    const operation = schedule?.status === "scheduled"
-      ? replaceScheduledSelectionNotifications(new Date(schedule.startsAt), schedule.preflightMinutes)
-      : clearScheduledSelectionNotifications();
-    void operation.catch((error) => setToast(`选课定时提醒设置失败：${error instanceof Error ? error.message : String(error)}`));
-  }, [capabilities.native, selectionAssistant.schedule?.preflightMinutes, selectionAssistant.schedule?.startsAt, selectionAssistant.schedule?.status]);
-
-  useEffect(() => {
-    const assistant = selectionAssistant;
-    const schedule = assistant.schedule;
-    if (!capabilities.native || !schedule || schedule.status !== "scheduled" || !assistant.portalUrl) return;
-    let cancelled = false;
-    let timer: number | undefined;
-
-    const waitForStart = () => {
-      if (cancelled) return;
-      const phase = selectionSchedulePhase(schedule);
-      if (phase === "expired") {
-        setSnapshot((current) => ({ ...current, selectionAssistant: expireSelectionSchedule(normalizeSelectionAssistant(current.selectionAssistant)) }));
-        setToast("选课预约已经过期，请重新设置时间");
-        return;
-      }
-      const remaining = Date.parse(schedule.startsAt) - Date.now();
-      if (remaining > 0) {
-        timer = window.setTimeout(waitForStart, Math.min(remaining, 60_000));
-        return;
-      }
-
-      setSnapshot((current) => ({ ...current, selectionAssistant: markSelectionScheduleTriggered(normalizeSelectionAssistant(current.selectionAssistant)) }));
-      const endpoint = assistant.adapter?.monitorEndpoint;
-      const entryUrl = assistant.adapter?.entryUrl || assistant.portalUrl;
-      const fetchTask = endpoint ? fetchSelectionResource(assistant.portalUrl, endpoint) : Promise.resolve<string | undefined>(undefined);
-      const openTask = openSelectionPortal(entryUrl);
-      void Promise.allSettled([fetchTask, openTask]).then(([checked, opened]) => {
-        if (cancelled) return;
-        const capturedResult = checked.status === "fulfilled" && checked.value
-          ? applySeatPayload(markSelectionScheduleTriggered(assistant), checked.value)
-          : undefined;
-        const availableCount = capturedResult?.availableCount ?? 0;
-        setSnapshot((current) => {
-          let next = markSelectionScheduleTriggered(normalizeSelectionAssistant(current.selectionAssistant));
-          if (checked.status === "fulfilled" && checked.value) {
-            const result = applySeatPayload(next, checked.value);
-            next = result.state;
-          } else if (checked.status === "rejected") {
-            next = recordMonitorFailure(next, checked.reason instanceof Error ? checked.reason.message : String(checked.reason));
-          }
-          return { ...current, selectionAssistant: next };
-        });
-        if (availableCount) setToast(`预约已触发：发现 ${availableCount} 门课程有余量，请立即在官网确认`);
-        else if (opened.status === "fulfilled") setToast("预约已触发，已快速打开学校官方选课页面");
-        else setToast(`预约已触发，但页面打开失败：${opened.reason instanceof Error ? opened.reason.message : String(opened.reason)}`);
-      });
-    };
-
-    waitForStart();
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-    // The timer owns its minute-by-minute wakeups until the persisted schedule changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [capabilities.native, selectionAssistant.schedule?.startsAt, selectionAssistant.schedule?.status]);
-
-  // 应用重启后仍然记得已经部署过的抢课任务，只要时间还没过就自动重新武装。
-  useEffect(() => {
-    if (!capabilities.native) return;
-    const config = selectionAssistant.autoGrab;
-    if (!config?.enabled || !config.startsAt || !config.template?.endpointUrl) return;
-    if (Date.parse(config.startsAt) < Date.now() - 5 * 60_000) return;
-    const signature = `${config.startsAt}:${config.prewarmMinutes}:${config.template.endpointUrl}`;
-    if (autoGrabArmedRef.current === signature) return;
-    autoGrabArmedRef.current = signature;
-    startAutoGrabRun(false);
-    // The runner owns its own timers after deployment.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [capabilities.native, selectionAssistant.autoGrab?.enabled, selectionAssistant.autoGrab?.startsAt, selectionAssistant.autoGrab?.prewarmMinutes, selectionAssistant.autoGrab?.template?.endpointUrl]);
-
-  useEffect(() => () => autoGrabHandleRef.current?.stop(), []);
+    let active = true;
+    void clearScheduledSelectionNotifications().catch(() => {
+      if (active) setToast("选课功能已关闭；旧选课提醒清理失败，请重新打开应用重试");
+    });
+    return () => { active = false; };
+  }, [capabilities.native]);
 
   const saveGrade = (grade: GradeRecord) => {
     setSnapshot((current) => ({ ...current, grades: mergeGrades(normalizeGrades(current.grades), [grade]) }));
@@ -939,15 +607,27 @@ export function App() {
     setToast("成绩记录已删除");
   };
 
-  const pageTitle = activePage === "课表" ? "我的课表" : activePage === "今天" ? "今天" : activePage === "选课" ? "选课助手" : activePage === "考试" ? "考试" : "成绩";
-  const pageContext = activePage === "课表" ? (hasCourses ? `第 ${week} 周` : "等待导入") : activePage === "今天" ? "每日安排" : activePage === "选课" ? "学校页面学习" : `${activePage === '考试' ? exams.length : grades.length} 条记录`;
-  const pageStatus = activePage === '考试' ? (exams.length ? '仅本机' : '待录入') : activePage === '今天' && exams.length && !hasCourses ? '本地' : activePage === "选课" ? (selectionAssistant.monitorEnabled ? "监控中" : selectionAssistant.adapter ? "已学习" : "待配置") : activePage === "成绩" ? (grades.length ? "仅本机" : "待录入") : isLocalSchedule ? "本地" : hasCourses ? "进行中" : "待导入";
+  const pageTitle = activePage;
+  const pageContext = today.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
   const schedulePage = activePage === "课表" || activePage === "今天";
+  const openTool = (tool: ScheduleTool) => {
+    setToolsOpen(false);
+    if (tool === 'import') setImportOpen(true);
+    else if (tool === 'groups') setGroupsOpen(true);
+    else if (tool === 'exams') setActivePage('考试');
+    else if (tool === 'export') setExportOpen(true);
+    else if (tool === 'timetable') setTimetableOpen(true);
+    else setLifeOpen(tool);
+  };
+
+  if (storageBackend === 'loading') return <div className="app-shell"><BackgroundLayer /><main className="main-area" aria-busy="true"><p role="status">正在恢复本地课表…</p></main></div>;
+  if (!storageReady) return <div className="app-shell"><BackgroundLayer /><main className="main-area"><div className="storage-notice" role="alert"><span>{storageIssue}</span><button className="soft-button" onClick={() => void retryStorage()}>重新读取本地课表</button></div></main></div>;
 
   return (
     <div className="app-shell" data-page={activePage}>
       <BackgroundLayer />
       <InteractionFeedback />
+      <Presence>{toolsOpen && <ScheduleTools onClose={() => setToolsOpen(false)} onSelect={openTool} changes={pendingSyncPlan?.changes.length ?? 0} assignments={assignments.filter(t => !t.completedAt).length} />}</Presence>
       <Presence>{groupsOpen && <Suspense fallback={null}><GroupsDialog ref={groupsRef} controller={groups} own={snapshot} onClose={() => setGroupsOpen(false)} /></Suspense>}</Presence>
 
       <Sidebar
@@ -955,7 +635,7 @@ export function App() {
         schoolName={snapshot.schoolName}
         onNavigate={(item) => {
           if (item === "设置") setSettingsOpen(true);
-          else if (item === "课表" || item === "今天" || item === "选课" || item === "成绩") {
+          else if (item === "课表" || item === "今天" || item === "成绩" || item === "考试") {
             setSelectedId(undefined);
             setEditingGrade(undefined);
             setActivePage(item as PrimaryPage);
@@ -964,29 +644,24 @@ export function App() {
       />
 
       <main className="main-area">
+        {storageIssue && <div className="storage-notice" role="alert"><span>{storageIssue}</span><button className="soft-button" onClick={() => void retryStorage()}>重试保存</button><button className="soft-button" onClick={() => setExportOpen(true)}>导出备份</button></div>}
         <header className="topbar">
           <div className="topbar-heading">
-            <div className="breadcrumb"><span>{isLocalSchedule ? "自定义课表" : termLabel}</span><i />{pageContext}</div>
+            <div className="breadcrumb">{pageContext}</div>
             <div className="title-row">
               <h1>{pageTitle}</h1>
-              <span className={`term-status ${(activePage === "成绩" ? grades.length : activePage === "选课" ? selectionAssistant.adapter : hasCourses) ? "" : "waiting"}`}>{pageStatus}</span>
             </div>
           </div>
           <div className="top-actions">
-            {schedulePage && <button className="soft-button export-action" onClick={() => hasCourses ? setExportOpen(true) : setToast("请先导入或手动添加课程")}><Icon name="download" />导出</button>}
-            {schedulePage && <button className="soft-button import-action" onClick={() => setImportOpen(true)}><Icon name="upload" /><span>导入</span></button>}
-            <button className="soft-button theme-toggle" onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "切换亮色主题" : "切换暗色主题"} title={theme === "dark" ? "切换亮色主题" : "切换暗色主题"}><Icon name={theme === "dark" ? "sun" : "moon"} /><span>{theme === "dark" ? "亮色" : "暗色"}</span></button>
-            {schedulePage && <button className="primary-button create-action" aria-label="新建课程" onClick={() => openNewCourse()}><Icon name="plus" /><span>新建课程</span></button>}
+            {schedulePage && <button className={`icon-button manual-schedule-update ${syncing ? 'syncing' : ''}`} disabled={syncing} aria-label="一键更新课表" aria-busy={syncing} title="更新课表" onClick={() => void handleSync()}><Icon name="refresh" /></button>}
+            {schedulePage && <button className="icon-button create-action" aria-label="新建课程" title="添加课程" onClick={() => openNewCourse()}><Icon name="plus" /></button>}
+            <button className="icon-button schedule-tools-launch" aria-label="课表工具" title="课表工具" aria-haspopup="dialog" onClick={() => setToolsOpen(true)}><Icon name="more" />{(pendingSyncPlan?.changes.length ?? 0) > 0 && <i className="tools-notice-dot" />}</button>
           </div>
         </header>
 
         {releaseCheck.newRelease && <button className="release-available-banner soft-button" onClick={() => setUpdateOpen(true)}><Icon name="download" />课织 {releaseCheck.newRelease.version} 可更新 · 查看说明</button>}
-        {schedulePage && <nav className="student-life-launches" aria-label="学习快捷入口">
-          <button className={`soft-button manual-schedule-update ${syncing ? 'syncing' : ''}`} disabled={syncing || storageBackend === 'loading'} aria-label="一键更新课表" aria-busy={syncing} title={syncUpdates?.checkedAt ? `上次成功检查：${new Date(syncUpdates.checkedAt).toLocaleString('zh-CN')}；有变化时逐项确认` : '读取官网课表，有变化时逐项确认'} onClick={() => void handleSync()}><Icon name="refresh" />{syncing ? '更新中…' : '更新课表'}</button>
-          <button className="soft-button" disabled={storageBackend === 'loading'} onClick={() => setLifeOpen('departure')}><Icon name="location" />出门上课</button>
-          <button className="soft-button" disabled={storageBackend === 'loading'} onClick={() => setLifeOpen('updates')}><Icon name="bell" />课表变更{pendingSyncPlan?.changes.length ? <b>{pendingSyncPlan.changes.length}</b> : syncUpdates?.error ? <b aria-label="检查未成功">!</b> : null}</button>
-          <button className="soft-button" disabled={storageBackend === 'loading'} onClick={() => setLifeOpen('assignments')}><Icon name="book" />作业{assignments.some(t => !t.completedAt) && <b>{assignments.filter(t => !t.completedAt).length}</b>}</button>
-        </nav>}
+
+        {schedulePage && syncing && <p className="refresh-progress life-note" role="status">{syncStage}</p>}
 
         <MotionRegion className="page-transition" motionKey={activePage}>
         {activePage === "课表" ? (
@@ -999,9 +674,7 @@ export function App() {
               </div>
               <button className="week-date" onClick={() => setTimetableOpen(true)} aria-label="调整第1周日期"><strong>第 {week} 周</strong><span>{formatWeekRange(view)}</span></button>
               <div className="view-options">
-                <button className="soft-button groups-launch" onClick={() => setGroupsOpen(true)}><Icon name="person" />多人</button>
                 <button className="preset-button" aria-label={`调整作息 · ${preset.name}`} onClick={() => setTimetableOpen(true)}><Icon name="clock" /><span>{preset.name}</span><Icon name="chevron-right" /></button>
-                <div className="segmented"><button className="active">周</button><button onClick={() => setActivePage("今天")}>日</button></div>
               </div>
             </section>
 
@@ -1023,7 +696,7 @@ export function App() {
                   onChangeWeek={(delta) => changeWeek(week + delta)}
                 />
                 {!hasCourses && <EmptySchedule onImport={() => setImportOpen(true)} onCreate={() => openNewCourse()} />}
-                <div className="calendar-hint"><span className="hint-dot" />左右滑动切周 · 长按空白格，用箭头调时间后点 ＋ · 淡色为非本周或未开课</div>
+                <div className="calendar-hint">左右滑动切周 · 长按空白添加</div>
               </section>
               <CourseDetails meeting={selected} preset={preset} reminderSettings={reminderSettings} onClose={() => setSelectedId(undefined)} onEdit={() => selectedBase && setEditingCourse(selectedBase)} onOccurrence={openSelectedOccurrence} onReminderChange={(minutes) => selectedBase && updateCourseReminder(selectedBase.id, minutes)} onOpenReminderSettings={() => setSettingsOpen(true)} onLocation={openCourseLocation} onAssignment={course => setEditingAssignment({ course })} />
             </div>
@@ -1040,20 +713,6 @@ export function App() {
             if (!deletedExam) return;
             try { const next = parseExams([...exams.filter(item => item.id !== deletedExam.id), deletedExam]); setSnapshot(current => ({ ...current, exams: next })); setDeletedExam(undefined); setToast('已恢复考试'); } catch (error) { setToast(String(error)); }
           }} />
-        ) : activePage === "选课" ? (
-          <SelectionAssistantPage
-            state={selectionAssistant}
-            nativeAvailable={capabilities.native}
-            run={grabRun}
-            onChange={(next) => setSnapshot((current) => ({ ...current, selectionAssistant: next }))}
-            onOpenPortal={openSelectionPortal}
-            onReadPortal={readSelectionPortal}
-            onFetchResource={fetchSelectionResource}
-            onStartAutoGrab={startAutoGrabRun}
-            onStopAutoGrab={stopAutoGrabRun}
-            onCalibrateClock={calibrateGrabClock}
-            onToast={setToast}
-          />
         ) : (
           <GradesPage
             records={grades}
@@ -1097,7 +756,7 @@ export function App() {
         else setToast(`当前学校地图尚未收录 · 教室：${course.location}`);
       }} />}</Presence>
       <Presence>{lifeOpen === 'assignments' && <AssignmentsDialog tasks={assignments} onClose={() => setLifeOpen(undefined)} onEdit={task => setEditingAssignment({ task })} onToggle={id => setSnapshot(current => ({ ...current, studentLife: { ...current.studentLife, assignments: (current.studentLife?.assignments ?? []).map(t => t.id === id ? { ...t, completedAt: t.completedAt ? undefined : new Date().toISOString() } : t) } }))} />}</Presence>
-      <Presence>{lifeOpen === 'updates' && <UpdatesDialog autoRefresh={autoScheduleRefresh} onAutoRefresh={value => { setAutoScheduleRefresh(value); try { localStorage.setItem('kezhi.schedule.auto-refresh', String(value)); } catch { setToast('自动刷新偏好未能写入本机，重启后可能恢复默认'); } }} updates={syncUpdates} count={pendingSyncPlan?.changes.length ?? 0} syncing={syncing} onClose={() => setLifeOpen(undefined)} onReview={() => setSyncPlan(pendingSyncPlan)} onCheck={() => { setLifeOpen(undefined); void handleSync(); }} />}</Presence>
+      <Presence>{lifeOpen === 'updates' && <UpdatesDialog connection={<SchoolConnectionCard snapshot={snapshot} busy={syncing} onManage={() => { setLifeOpen(undefined); setImportOpen(true); }} />} autoRefresh={autoScheduleRefresh} onAutoRefresh={value => { setAutoScheduleRefresh(value); try { localStorage.setItem('kezhi.schedule.auto-refresh', String(value)); } catch { setToast('自动刷新偏好未能写入本机，重启后可能恢复默认'); } }} updates={syncUpdates} count={pendingSyncPlan?.changes.length ?? 0} syncing={syncing} onClose={() => setLifeOpen(undefined)} onReview={() => setSyncPlan(pendingSyncPlan)} onCheck={() => { setLifeOpen(undefined); void handleSync(); }} />}</Presence>
       <Presence>{editingAssignment && <AssignmentEditor task={editingAssignment.task} course={editingAssignment.course} courses={snapshot.courses} remindersEnabled={reminderSettings.enabled} onClose={() => setEditingAssignment(undefined)} onSave={task => {
         try { const tasks = parseAssignments([...assignments.filter(t => t.id !== task.id), task]); setSnapshot(current => ({ ...current, studentLife: { ...current.studentLife, assignments: tasks } })); setEditingAssignment(undefined); setToast('作业已保存到本机'); }
         catch (error) { setToast(error instanceof Error ? error.message : '作业保存失败'); }
@@ -1121,6 +780,7 @@ export function App() {
       <Presence>
       {timetableOpen && (
         <TimetableDialog
+          saveState={storageIssue ? 'error' : storageSaving ? 'saving' : 'saved'}
           presets={snapshot.presets}
           activeId={snapshot.activePresetId}
           termStartsOn={snapshot.termStartsOn ?? DEFAULT_TERM_START_KEY}
@@ -1196,6 +856,7 @@ export function App() {
       <Presence>
       {importOpen && (
         <ImportWizard
+          initialTerm={snapshot.academicYear && snapshot.semester ? { academicYear: snapshot.academicYear, semester: snapshot.semester, studentGrade: snapshot.studentGrade ?? 1, termStartsOn: snapshot.termStartsOn ?? DEFAULT_TERM_START_KEY, teachingStartsOn: snapshot.teachingStartsOn ?? snapshot.termStartsOn ?? DEFAULT_TEACHING_START_KEY } : undefined}
           ref={importWizardRef}
           activeAccountId={snapshot.accountId}
           onClose={() => setImportOpen(false)}

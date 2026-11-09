@@ -30,7 +30,9 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(
 describe('background settings', () => {
   it('defaults invalid input and clamps finite numbers', () => {
     expect(normalizeBackgroundSettings(null)).toEqual(DEFAULT_BACKGROUND_SETTINGS);
-    expect(normalizeBackgroundSettings({ dim: 4, blur: -3, fit: 'contain', motion: false })).toEqual({ dim: .75, blur: 0, fit: 'contain', motion: false });
+    expect(normalizeBackgroundSettings({ dim: 4, blur: -3, fit: 'contain', motion: false })).toEqual({ dim: .75, blur: 0, fit: 'contain', motion: false, surfaceOpacity: .58 });
+    expect(normalizeBackgroundSettings({ surfaceOpacity: 0 }).surfaceOpacity).toBe(.3);
+    expect(normalizeBackgroundSettings({ surfaceOpacity: 2 }).surfaceOpacity).toBe(.94);
     expect(normalizeBackgroundSettings({ dim: NaN, blur: Infinity, fit: 'zoom', motion: 'yes' })).toEqual(DEFAULT_BACKGROUND_SETTINGS);
   });
 });

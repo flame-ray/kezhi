@@ -140,6 +140,6 @@ export async function replaceScheduledSelectionNotifications(at: Date, preflight
 }
 
 export async function clearScheduledSelectionNotifications(): Promise<void> {
-  if (!getRuntimeCapabilities().native || !(await isPermissionGranted())) return;
+  if (!getRuntimeCapabilities().native) return;
   await cancel([SELECTION_PREFLIGHT_NOTIFICATION_ID, SELECTION_DUE_NOTIFICATION_ID]);
 }

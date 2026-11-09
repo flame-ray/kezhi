@@ -5,29 +5,49 @@ fs.mkdirSync(out, { recursive: true });
 (async () => {
  const browser = await chromium.launch({ headless: true });
  try {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Shanghai' });
   await context.route("**/*", r => new URL(r.request().url()).origin === base ? r.continue() : r.abort());
   const page = await context.newPage(), errors = [], passed = [];
   page.on("pageerror", e => errors.push(e.message));
   const wait = (ms=520) => page.waitForTimeout(ms);
   const test = async (name, fn) => { await fn(); passed.push(name); console.log("PASS " + name); };
   const cdp = await context.newCDPSession(page);
-  const pointer = (type, x=300, y=235) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type==="touchEnd" || type==="touchCancel" ? [] : [{ x, y }] });
+  let origin;
+  const pointer = async (type, dx=0, dy=0) => {
+    if(type==='touchStart') {
+      const target=page.locator('.active-page .calendar-cell[aria-label^="周五"][aria-label*="第 1 节，"]').first();
+      await target.scrollIntoViewIfNeeded();
+      const box=await target.boundingBox(); assert(box,'visible first-period cell');
+      origin={x:box.x+box.width/2,y:box.y+box.height/2};
+      assert(await target.evaluate((el,p)=>document.elementFromPoint(p.x,p.y)===el,origin),'gesture starts on a real blank cell, not an overlay');
+    }
+    return cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x:origin.x+dx,y:origin.y+dy}]});
+  };
   await page.goto(base); await wait();
+  await page.evaluate(async()=>{
+    const {defaultPresets,demoCourses}=await import('/src/data/demo.ts');
+    // Keep a real timetable present while leaving the touched first-period cell empty.
+    localStorage.setItem('kezhi.schedule.prototype.v2',JSON.stringify({courses:[{...demoCourses[0],id:'gesture-fixture',day:1,startPeriod:9,endPeriod:10,weeks:Array.from({length:30},(_,i)=>i+1)}],presets:defaultPresets,activePresetId:'summer',termStartsOn:'2026-09-14',teachingStartsOn:'2026-09-14',studentGrade:1}));
+  });
+  await page.reload(); await wait();
+  assert.equal(await page.locator('.empty-schedule-overlay').count(),0);
   await test("8px capture followed by pause never opens add course", async () => {
     await pointer("touchStart"); await wait(240);
-    await pointer("touchMove",292,235); await wait(1000);
+    await pointer("touchMove",-8); await wait(1000);
     assert.equal(await page.locator(".course-editor-dialog").count(),0);
+    assert.equal(await page.locator('.course-range-picker').count(),0);
     await pointer("touchEnd"); await wait();
   });
   await test("swipe away then back cannot restart long press", async () => {
-    await pointer("touchStart"); await pointer("touchMove",280,235); await pointer("touchMove",300,235); await wait(950);
+    await pointer("touchStart"); await pointer("touchMove",-20); await pointer("touchMove",0); await wait(950);
     assert.equal(await page.locator(".course-editor-dialog").count(),0);
+    assert.equal(await page.locator('.course-range-picker').count(),0);
     await pointer("touchEnd"); await wait();
   });
   await test("cancelled touch clears hold timer", async () => {
     await pointer("touchStart"); await wait(300); await pointer("touchCancel"); await wait(900);
     assert.equal(await page.locator(".course-editor-dialog").count(),0);
+    assert.equal(await page.locator('.course-range-picker').count(),0);
   });
   await test("stationary hold remains available after swiping", async () => {
     await pointer("touchStart"); await wait(900); await pointer("touchEnd"); await wait();
@@ -41,7 +61,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.getByRole("navigation",{name:"主导航"}).getByRole("button",{name:"今天",exact:true}).click();
     await wait(65);
     assert(await page.locator(".navigation-indicator").evaluate(el=>el.getAnimations().some(a=>a.playState==="running")));
-    await wait();
+    await wait(700);
     const difference = await page.evaluate(()=>{
       const pill=document.querySelector(".navigation-indicator").getBoundingClientRect(), active=document.querySelector(".primary-navigation .active").getBoundingClientRect();
       return Math.abs((pill.x+pill.width/2)-(active.x+active.width/2));
@@ -50,7 +70,7 @@ fs.mkdirSync(out, { recursive: true });
   });
   await test("rapid tab switching cancels old animation without jumping back", async () => {
     for (const name of ["成绩","课表","今天","成绩"]) { await page.getByRole("navigation",{name:"主导航"}).getByRole("button",{name,exact:true}).click(); await wait(55); }
-    await wait();
+    await wait(700);
     assert.equal(await page.locator(".primary-navigation [aria-current=page]").textContent(),"成绩");
     assert.equal(await page.locator(".navigation-indicator").evaluate(el=>el.getAnimations().filter(a=>a.playState==="running").length),0);
     await page.screenshot({path:path.join(out,"navigation.png")});
@@ -66,7 +86,7 @@ fs.mkdirSync(out, { recursive: true });
     await page.getByRole("navigation",{name:"主导航"}).getByRole("button",{name:"课表",exact:true}).click(); await wait(60);
     assert.equal(await page.locator(".navigation-indicator").evaluate(el=>el.getAnimations().length),0);
   });
-  const native = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/145.0.0.0 Mobile Safari/537.36"});
+  const native = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Asia/Shanghai',userAgent:"Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/145.0.0.0 Mobile Safari/537.36"});
   await native.route("**/*",r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
   await native.addInitScript(()=>{
     window.calendarCalls=[];window.calendarFailure=false;

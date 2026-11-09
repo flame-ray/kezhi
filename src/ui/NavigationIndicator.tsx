@@ -7,7 +7,11 @@ export function NavigationIndicator({ active, container }: { active: string; con
   const animation = useRef<Animation | undefined>(undefined);
   const initialized = useRef(false);
   useLayoutEffect(() => {
-    const nav = container.current, pill = ref.current;
+    const pill = ref.current;
+    // A child's layout effect can run before its parent's ref is attached.
+    // This pill is a direct child of the navigation; initialize its first pose
+    // now so the very first tap animates rather than jumping to the destination.
+    const nav = container.current ?? pill?.parentElement;
     if (!nav || !pill) return;
     const compact = window.matchMedia("(max-width: 760px)");
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");

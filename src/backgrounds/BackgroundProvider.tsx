@@ -82,11 +82,13 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     root.style.setProperty("--background-dim", String(settings.dim));
     root.style.setProperty("--background-blur", `${settings.blur}px`);
     root.style.setProperty("--background-fit", settings.fit);
+    root.style.setProperty("--background-surface-opacity", String(settings.surfaceOpacity));
     return () => {
       delete root.dataset.background;
       root.style.removeProperty("--background-dim");
       root.style.removeProperty("--background-blur");
       root.style.removeProperty("--background-fit");
+      root.style.removeProperty("--background-surface-opacity");
     };
   }, [snapshot.asset, settings]);
 

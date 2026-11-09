@@ -1061,3 +1061,6 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(79, 99, 217,
   .calendar-corner, .day-heading, .period-label { position: static; }
   .course-card { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+/* Keep failed persistence visible until the latest local edit is committed. */
+.storage-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; margin-bottom: 12px; border-radius: 18px; background: var(--surface, #fff); border: 1px solid #c59048; }
+.storage-notice > span { flex: 1 1 220px; font-size: 13px; overflow-wrap: anywhere; }

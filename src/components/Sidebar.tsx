@@ -5,12 +5,10 @@ import { NavigationIndicator } from "../ui/NavigationIndicator";
 const primaryItems = [
   ["课表", "calendar"],
   ["今天", "today"],
-  ["选课", "search"],
   ["成绩", "chart"],
 ] as const;
 
 const secondaryItems = [
-  ["插件", "plugin"],
   ["设置", "settings"],
 ] as const;
 
@@ -29,7 +27,6 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
         <span className="brand-copy"><strong>课织</strong><small>KEZHI</small></span>
       </div>
 
-      <span className="navigation-caption" aria-hidden="true">你的校园日常</span>
       <nav ref={navigationRef} className="nav-list primary-navigation" aria-label="主导航">
         <NavigationIndicator active={active} container={navigationRef} />
         {primaryItems.map(([label, icon]) => (
@@ -66,14 +63,7 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
         ))}
       </nav>
 
-      <button className="account-card" onClick={() => onNavigate("账号")}>
-        <span className="avatar">学</span>
-        <span className="account-copy">
-          <strong>学生账号</strong>
-          <small>{schoolName}</small>
-        </span>
-        <Icon name="more" />
-      </button>
+      <div className="sidebar-school"><Icon name="school" /><span>{schoolName}</span></div>
     </aside>
   );
 }

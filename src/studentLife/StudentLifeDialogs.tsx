@@ -1,16 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useMinuteClock } from '../ui/useMinuteClock';
 import type { CourseMeeting, TimetablePreset } from '../domain/schedule';
 import type { ResolvedAcademicCalendar } from '../domain/academicCalendar';
 import { DialogSurface } from '../ui/DialogSurface';
 import { Icon } from '../ui/Icon';
 import { assignmentDue, assignmentState, nextDeparture, parseAssignments, type Assignment, type SyncUpdates } from './studentLife';
 import { resolveCampusPlace } from '../campus/campusMap';
+import { syncErrorAdvice } from '../sync/syncFeedback';
 
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const update = () => { if (!document.hidden) setNow(new Date()); }; const id = window.setInterval(update, 30000); document.addEventListener('visibilitychange', update); return () => { clearInterval(id); document.removeEventListener('visibilitychange', update); }; }, []);
-  return now;
-}
 function Heading({ id, title, caption, close }: { id: string; title: string; caption: string; close: () => void }) {
   return <header className="dialog-header"><div><span className="eyebrow">你的学习安排</span><h2 id={id}>{title}</h2><p>{caption}</p></div><button className="icon-button" aria-label={`关闭${title}`} onClick={close}><Icon name="close" /></button></header>;
 }
@@ -18,7 +15,7 @@ export function DepartureDialog({ courses, preset, calendar, tasks, schoolId, on
   courses: CourseMeeting[]; preset: TimetablePreset; calendar: ResolvedAcademicCalendar; tasks: Assignment[]; schoolId?: string;
   onLocation: (c: CourseMeeting) => void; onAssignments: () => void; onClose: () => void;
 }) {
-  const now = useNow();
+  const now = useMinuteClock();
   const departures = useMemo(() => nextDeparture(courses, preset, calendar, now), [courses, preset, calendar, now]);
   return <DialogSurface className="student-life-dialog departure-dialog" labelledBy="departure-title" onClose={onClose}>
     <Heading id="departure-title" title="出门上课" caption="按当前真实日期查找，不受正在浏览的周次影响" close={onClose} />
@@ -44,7 +41,7 @@ export function DepartureDialog({ courses, preset, calendar, tasks, schoolId, on
 }
 export function AssignmentsDialog({ tasks, onEdit, onToggle, onClose }: { tasks: Assignment[]; onEdit: (task?: Assignment) => void; onToggle: (id: string) => void; onClose: () => void }) {
   const [filter, setFilter] = useState<'pending'|'done'|'all'>('pending');
-  const now = useNow();
+  const now = useMinuteClock();
   const items = tasks.filter(t => filter === 'all' || (filter === 'done' ? !!t.completedAt : !t.completedAt)).sort((a,b) => a.dueAt.localeCompare(b.dueAt));
   return <DialogSurface className="student-life-dialog assignments-dialog" labelledBy="assignments-title" onClose={onClose}>
     <Heading id="assignments-title" title="作业与截止日期" caption={`${tasks.filter(t => !t.completedAt).length} 项待完成 · 保存在本机`} close={onClose} />
@@ -88,7 +85,7 @@ export function UpdatesDialog({ connection, autoRefresh, onAutoRefresh, updates,
       <label className="switch-field"><input type="checkbox" checked={autoRefresh} onChange={e => onAutoRefresh(e.target.checked)} /><span>每天自动检查一次</span></label>
       <p className="life-note">每天首次在前台使用时检查，按本机日期计算。当天无论成功或失败，重新打开都不会再次自动登录；不同账号和学期分别记录。手动检查随时可用，也会记作当天已检查。Android 使用本机保存的网站、账号密码和课表页面连接；验证码等仍需人工处理。关闭应用不保证检查，发现差异仍需确认。</p>
       <p className="life-note">{updates?.checkedAt ? `最近检查：${new Date(updates.checkedAt).toLocaleString('zh-CN')}` : '尚无成功检查记录'}</p>
-      {updates?.error && <p className="life-warning" role="alert">{updates.error}<br />旧课表仍保留，不能据此确认课表已是最新。</p>}
+      {updates?.error && <p className="life-warning" role="alert">{updates.error}<br />{syncErrorAdvice(updates.error)}<br />旧课表仍保留，不能据此确认课表已是最新。</p>}
       {count > 0 ? <article className="assignment-card"><h3>{count} 项变化待确认</h3><p>逐项比较教室、时间、周次及教师，选择学校版本或保留本地。</p><button className="primary-button" onClick={onReview}>查看变更并确认</button></article> : <p className="life-empty">暂无待确认的变更</p>}
       <h3>处理记录</h3>{!updates?.history.length && <p className="life-note">处理变更后会保留最近 20 次记录。</p>}
       {updates?.history.map(r => <details className="assignment-card" key={r.id}><summary>{new Date(r.at).toLocaleString('zh-CN')} · {r.items.length} 项</summary>{r.items.map((i,n) => <div className="life-change" key={n}><strong>{i.title} · {i.choice === 'official' ? '采用教务版本' : '保留本地'}</strong><p>之前：{i.before}</p><p>教务：{i.after}</p></div>)}</details>)}

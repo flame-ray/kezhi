@@ -1,0 +1,29 @@
+.course-countdown {
+  display:flex; align-items:flex-start; flex-direction:column; justify-content:center; flex:none;
+  text-align:left; color:var(--text); background:none; border:0; border-radius:0; padding:0;
+  transform-origin:left center; transition:transform .28s var(--motion-spring),opacity .2s;
+  width:100%; min-width:0; font-variant-numeric:tabular-nums;
+}
+:root button.course-countdown:active { transform:scale(.97); opacity:.74; transition-duration:100ms; }
+.countdown-caption { font-size:14px; font-weight:500; color:var(--muted); display:flex; align-items:center; gap:7px; }
+.countdown-caption i { width:7px; height:7px; border-radius:50%; background:var(--native-accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--native-action) 24%,transparent); }
+.countdown-value { display:flex; align-items:baseline; gap:.11em; font-size:clamp(54px,8.7vh,82px); letter-spacing:-.07em; font-weight:500; line-height:1.08; margin:2px 0 6px -3px; }
+.countdown-value[data-units="2"] { font-size:clamp(40px,min(13vw,7.5vh),72px); }
+.countdown-value[data-units="3"] { font-size:clamp(30px,min(9vw,6vh),56px); }
+.countdown-part { display:flex; align-items:baseline; }
+.countdown-part small { color:var(--muted); font-size:.32em; margin-left:.26em; font-weight:500; letter-spacing:-.035em; }
+.countdown-value[data-units="3"] small { font-size:.39em; }
+.countdown-roller { position:relative; display:inline-block; perspective:3em; overflow:hidden; padding-right:.066em; margin-right:-.066em; }
+.roller-previous,.roller-current { display:block; backface-visibility:hidden; }
+.roller-previous { position:absolute; inset:0; opacity:0; pointer-events:none; }
+.roller-previous::before { content:attr(data-digit); }
+.countdown-title { display:flex; align-items:center; gap:6px; max-width:100%; }
+.countdown-title b,.countdown-place { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.countdown-title b { font-size:clamp(18px,4.8vw,22px); line-height:1.4; font-weight:620; letter-spacing:-.03em; }
+.countdown-title svg { width:16px; height:16px; color:var(--muted); flex:none; }
+.countdown-place { max-width:100%; color:var(--muted); font-size:13px; line-height:1.45; margin-top:3px; font-weight:450; }
+.course-countdown-empty strong { font-size:26px; letter-spacing:-.04em; margin-top:6px; }
+@media (prefers-reduced-motion:no-preference) {
+  .countdown-caption i { animation:countdown-glow 2s ease-in-out 3; }
+}
+@keyframes countdown-glow { 50% { transform:scale(1.08); box-shadow:0 0 0 6px color-mix(in srgb,var(--native-action) 12%,transparent),0 0 12px var(--native-action); } }

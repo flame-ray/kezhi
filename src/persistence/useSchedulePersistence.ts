@@ -20,5 +20,5 @@ export function useSchedulePersistence(initial: () => ScheduleSnapshot, normaliz
       flush();
     };
   }, [store]);
-  return { ...state, setSnapshot: store.update, retry: store.flush };
+  return { ...state, setSnapshot: store.update, retry: store.flush, recoverFromNative: store.recoverFromNative };
 }

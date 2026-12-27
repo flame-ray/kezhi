@@ -24,6 +24,8 @@ describe('saved timetable connection', () => {
     expect(() => resolveSavedConnection(bound,[{...account,loginUrl:'https://other.example.edu.cn/login'}])).toThrow();
     expect(() => resolveSavedConnection(bound,[{...account,scheduleUrl:'https://user:secret@jw.example.edu.cn/table'}])).toThrow();
     expect(() => readRefreshedPortal({...page(),pageUrl:'https://other.example.edu.cn/table'},connection,[])).toThrow('不一致');
+    expect(() => resolveSavedConnection(bound,[{...account,scheduleUrl:'not a url'}])).toThrow('网址无效');
+    expect(() => readRefreshedPortal({...page(),pageUrl:'not a url'},connection,[])).toThrow('无法识别');
   });
   it('connection changes invalidate pending results including route query/hash edits', () => {
     expect(connectionKey(connection)).not.toBe(connectionKey({...connection,scheduleUrl:'https://jw.example.edu.cn/table?term=2#/week'}));
@@ -41,5 +43,29 @@ describe('saved timetable connection', () => {
     expect(readRefreshedPortal(raw,connection,[known])[0].weeks).toEqual([2,4,6]);
     expect(() => readRefreshedPortal(raw,connection,[])).toThrow('未注明周次');
     expect(() => readRefreshedPortal(raw,connection,[{...known,source:'local'}])).toThrow('未注明周次');
+    expect(() => readRefreshedPortal(raw,connection,[known,{...known,id:'duplicate',weeks:[1,3,5]}])).toThrow('不同的历史周次');
+    expect(readRefreshedPortal(raw,connection,[known,{...known,id:'duplicate',weeks:[6,4,2]}])[0].weeks).toEqual([2,4,6]);
+  });
+  it('rejects stale source keys, out-of-range weeks and conflicts with explicit parity', () => {
+    const raw = page('单周');
+    const known = {...parsePortalSchedule(raw).weekReviews[0].course,weeks:[5,3,1,1]};
+    expect(readRefreshedPortal(raw,connection,[known])[0].weeks).toEqual([1,3,5]);
+    for (const invalid of [{courseCode:'OTHER'}, {day:2 as const}, {weeks:[1,2]}, {weeks:[1,31]}]) {
+      expect(() => readRefreshedPortal(raw,connection,[{...known,...invalid}])).toThrow('周次');
+    }
+  });
+  it('does not reuse weeks from a different course code in the same time and room', () => {
+    const old = parsePortalSchedule(page('课程编号：EN101')).weekReviews[0];
+    expect(old.course.courseCode).toBe('EN101');
+    expect(() => readRefreshedPortal(page('课程编号：EN102'),connection,[{...old.course,weeks:[1,2]}])).toThrow('周次');
+  });
+  it('rejects a partial timetable even when some of the periods are valid', () => {
+    const raw = page();
+    const table = raw.tables![0];
+    table.rows.push(['3,5','数学\n1-8周','']);
+    expect(() => readRefreshedPortal(raw,connection,[])).toThrow('无法完整识别');
+    table.rows.pop();
+    table.spans = [{row:1,column:1,rowSpan:2,colSpan:1}];
+    expect(() => readRefreshedPortal(raw,connection,[])).toThrow('无法完整识别');
   });
 });

@@ -1,8 +1,45 @@
-import { useEffect, useMemo, useState } from 'react';
-import { examEnd, examState, filterExams, type ExamFilter, type ExamRecord } from '../exams/exams';
+import { useMemo, useState } from 'react';
+import { useMinuteClock } from '../ui/useMinuteClock';
+import { examEnd, examStart, examState, filterExams, type ExamFilter, type ExamRecord } from '../exams/exams';
 import { Icon } from '../ui/Icon';
+import { AnimatedNumber } from '../ui/AnimatedNumber';
 import { exportExamCalendar } from '../platform/examCalendar';
 import { studyProgress } from '../exams/studyTasks';
+import './native-stats.css';
+
+const filters: { value: ExamFilter; label: string }[] = [
+  { value: 'upcoming', label: '待考试' },
+  { value: 'study', label: '待复习' },
+  { value: 'past', label: '已结束' },
+  { value: 'all', label: '全部' },
+];
+
+function ExamRow({ exam, current, now, onEdit }: {
+  exam: ExamRecord; current: boolean; now: Date; onEdit: (exam: ExamRecord) => void;
+}) {
+  const progress = studyProgress(exam.studyTasks);
+  const day = examStart(exam);
+  return (
+    <button className="exam-card stats-row" data-current={current} data-finished={examEnd(exam) <= now} onClick={() => onEdit(exam)}>
+      <time className="stats-date" dateTime={exam.date}>{day.getDate()}<small>周{'日一二三四五六'[day.getDay()]}</small></time>
+      <span className="stats-copy">
+        <span className="stats-subject"><strong>{exam.title}</strong><span>{examState(exam, now)}</span></span>
+        <span className="stats-time">{exam.startTime}–{exam.endTime}</span>
+        <span>{exam.location || '考场待定'}{exam.seat ? ` · ${exam.seat} 号座位` : ''}</span>
+        {exam.note && <span className="stats-memo">{exam.note}</span>}
+        {progress.total > 0 && (
+          <span className="stats-review">
+            <small>复习 {progress.completed} / {progress.total}{progress.completed === progress.total ? ' · 已全部完成' : ''}</small>
+            <span className="stats-track" role="progressbar" aria-label={`${exam.title}复习进度`} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.completed}>
+              <i style={{ transform: `scaleX(${progress.fraction})` }} />
+            </span>
+          </span>
+        )}
+      </span>
+      <Icon name="chevron-right" />
+    </button>
+  );
+}
 
 export function ExamsPage({ exams, onEdit, onBack, onSettings, deleted, onUndo, onImport, onToast }: {
   exams: ExamRecord[]; onEdit: (exam?: ExamRecord) => void; onBack: () => void; onSettings: () => void; deleted?: ExamRecord; onUndo: () => void;
@@ -11,19 +48,107 @@ export function ExamsPage({ exams, onEdit, onBack, onSettings, deleted, onUndo, 
   const [filter, setFilter] = useState<ExamFilter>('upcoming');
   const [query, setQuery] = useState('');
   const [exporting, setExporting] = useState(false);
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const refresh = () => setNow(new Date()); const timer = window.setInterval(refresh, 30000); document.addEventListener('visibilitychange', refresh); return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); }; }, []);
-  const upcoming = exams.filter(item => examEnd(item) > now);
-  const filtered = useMemo(() => filterExams(exams,filter,query,now), [exams,filter,query,now]);
-  return <div className="view-stage data-page-stage" key="exams"><section className="grades-page page-surface exams-page">
-    <header className="module-hero"><div><span className="eyebrow">EXAM PLANNER</span><h2>考试中心</h2><p>{upcoming.length ? `${upcoming.length} 场考试待完成 · 按实际日期安排` : '从容安排复习，把重要考试记在这里。'}</p></div><div className="module-actions"><button className="soft-button" onClick={onBack}>返回今天</button><button className="primary-button" onClick={() => onEdit()}><Icon name="plus" />添加考试</button></div></header>
-    <div className="module-toolbar"><label className="compact-search"><Icon name="search" /><input aria-label="搜索考试" placeholder="搜索考试或考场" value={query} onChange={e => setQuery(e.target.value)} /></label><select aria-label="考试筛选" value={filter} onChange={e => setFilter(e.target.value as ExamFilter)}><option value="upcoming">待考试</option><option value="study">待复习</option><option value="past">已结束</option><option value="all">全部</option></select></div>
-    {filter === 'study' && <p className="exam-study-help">{filtered.length} 场待复习 · 仅显示未结束且有未完成复习任务的考试。</p>}
-    <div className="exam-calendar-actions"><button className="soft-button" onClick={onImport}><Icon name="upload" />导入考试 ICS</button><button className="soft-button" disabled={exporting || !filtered.length} onClick={async()=>{setExporting(true);try {const saved=await exportExamCalendar(filtered);onToast(saved?'已导出考试日历，可用日历应用打开':'已取消导出');}catch(error){onToast(typeof error==='string'?error:error instanceof Error?error.message:'导出失败，请重试');}finally{setExporting(false);}}}>{exporting?'正在导出…':`导出所列 ${filtered.length} 场`}</button></div>
-    <div className="exam-list">
-      {deleted && <div className="exam-undo" role="status"><span>已删除「{deleted.title}」</span><button className="soft-button" onClick={onUndo}>撤销删除</button></div>}
-      {!filtered.length && <div className="today-empty"><span><Icon name="calendar" /></span><h3>{query.trim() ? '没有匹配的考试' : filter === 'study' ? '当前没有待复习任务' : filter === 'past' ? '还没有已结束的考试' : '这里还没有考试'}</h3><p>{filter === 'study' ? '已完成的清单和已结束的考试不会显示在这里；可以切换到“待考试”，为考试添加复习任务。' : '录入日期、考场与座位号，考试也会出现在“今天”。'}</p></div>}
-      {filtered.map(exam => { const progress = studyProgress(exam.studyTasks); return <button className={`exam-card ${examEnd(exam) <= now ? 'finished' : ''}`} key={exam.id} onClick={() => onEdit(exam)}><span className="exam-date"><strong>{Number(exam.date.slice(8))}</strong><small>{Number(exam.date.slice(5,7))} 月 · {exam.date.slice(0,4)}</small></span><span className="exam-copy"><small>{examState(exam, now)}</small><strong>{exam.title}</strong><span>{exam.startTime}–{exam.endTime} · {exam.location || '考场待定'}{exam.seat ? ` · ${exam.seat} 号座位` : ''}</span>{exam.note && <span className="exam-note">{exam.note}</span>}{progress.total > 0 && <span className="study-card-progress"><small>复习 {progress.completed} / {progress.total}{progress.completed === progress.total ? ' · 已全部完成' : ''}</small><span className="study-progress" role="progressbar" aria-label={`${exam.title}复习进度`} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.completed}><i style={{transform:`scaleX(${progress.fraction})`}} /></span></span>}</span><Icon name="chevron-right" /></button>; })}
-    </div><footer className="exam-footnote"><span>仅存本机 · JSON 备份包含考试</span><button className="soft-button" onClick={onSettings}>提醒设置</button></footer>
-  </section></div>;
+  const now = useMinuteClock();
+  const upcoming = useMemo(() => filterExams(exams, 'upcoming', '', now), [exams, now]);
+  const next = upcoming[0];
+  const filtered = useMemo(() => filterExams(exams, filter, query, now), [exams, filter, query, now]);
+  const months = useMemo(() => {
+    const groups = new Map<string, ExamRecord[]>();
+    for (const exam of filtered) {
+      const key = exam.date.slice(0, 7);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)?.push(exam);
+    }
+    return [...groups];
+  }, [filtered]);
+
+  async function exportCalendar() {
+    setExporting(true);
+    try {
+      const saved = await exportExamCalendar(filtered);
+      onToast(saved ? '已导出考试日历，可用日历应用打开' : '已取消导出');
+    } catch (error) {
+      onToast(typeof error === 'string' ? error : error instanceof Error ? error.message : '导出失败，请重试');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return (
+    <div className="view-stage stats-stage" key="exams">
+      <section className="stats-page exams-page" aria-label="考试中心">
+        <div className="stats-layout">
+          <div className="stats-column">
+            <header className="stats-header">
+              <div className="stats-headline">
+                <h2>考试中心</h2>
+                <button className="stats-tool" onClick={onBack}><Icon name="chevron-left" />返回今天</button>
+                <button className="stats-tool stats-circle" aria-label="提醒设置" title="提醒设置" onClick={onSettings}><Icon name="bell" /></button>
+              </div>
+              {upcoming.length > 0 && (
+                <>
+                  <div className="stats-figure" data-long={upcoming.length >= 100}><AnimatedNumber value={upcoming.length} /><small>场待考</small></div>
+                  <p className="stats-statement">{next.title}</p>
+                  <p className="stats-note">{examState(next, now)} · {Number(next.date.slice(5, 7))} 月 {Number(next.date.slice(8))} 日 {next.startTime}–{next.endTime}</p>
+                </>
+              )}
+            </header>
+            {deleted && (
+              <div className="stats-glass stats-undo" role="status">
+                <span>已删除「{deleted.title}」</span>
+                <button className="stats-link" onClick={onUndo}>撤销删除</button>
+              </div>
+            )}
+            <div className="stats-actions">
+              <button className="stats-tool" aria-label="导入考试 ICS" onClick={onImport}><Icon name="upload" />导入 ICS</button>
+              <button className="stats-tool stats-primary" onClick={() => onEdit()}><Icon name="plus" />添加考试</button>
+            </div>
+          </div>
+          <div className="stats-column">
+            <div className="stats-segments">
+              {/* One native control for keyboard and assistive technology, direct segment selection for touch. */}
+              <select aria-label="考试筛选" value={filter} onChange={event => setFilter(event.target.value as ExamFilter)}>
+                {filters.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+              <i aria-hidden="true" style={{ transform: `translateX(${filters.findIndex(item => item.value === filter) * 100}%)` }} />
+              {filters.map(item => (
+                <span key={item.value} aria-hidden="true" data-active={item.value === filter} onClick={() => setFilter(item.value)}>{item.label}</span>
+              ))}
+            </div>
+            <div className="stats-tools">
+              <div className="stats-search stats-glass">
+                <Icon name="search" />
+                <input aria-label="搜索考试" placeholder="搜索考试或考场" value={query} onChange={event => setQuery(event.target.value)} />
+                {query && <button aria-label="清空搜索" onClick={() => setQuery('')}><Icon name="close" /></button>}
+              </div>
+              <button className="stats-tool stats-circle" aria-label={exporting ? '正在导出…' : `导出所列 ${filtered.length} 场`} title={`导出所列 ${filtered.length} 场`} disabled={exporting || !filtered.length} onClick={exportCalendar}><Icon name="download" /></button>
+            </div>
+            {filter === 'study' && filtered.length > 0 && <p className="stats-note">{filtered.length} 场考试还有复习任务待完成</p>}
+            <div className="exam-list" key={filter}>
+              {!filtered.length && (
+                <div className="stats-glass stats-empty">
+                  <Icon name={query.trim() ? 'search' : 'calendar'} />
+                  <h3>{query.trim() ? '没有匹配的考试' : filter === 'study' ? '当前没有待复习任务' : filter === 'past' ? '还没有已结束的考试' : exams.length ? '暂无待考的科目' : '这里还没有考试'}</h3>
+                  {query.trim() ? <button className="stats-link" onClick={() => setQuery('')}>清空搜索</button>
+                    : filter === 'study' ? <p>在“待考试”中打开一场考试，就能添加复习任务。</p>
+                    : filter === 'past' ? <p>考试结束后会自动归入这里。</p>
+                    : exams.length ? <button className="stats-link" onClick={() => setFilter('all')}>查看全部考试</button>
+                    : <p>录入日期、考场与座位号，考试也会出现在“今天”。</p>}
+                </div>
+              )}
+              {months.map(([month, items]) => (
+                <section className="stats-group" key={month}>
+                  <h3>{month.slice(0, 4)} 年 {Number(month.slice(5))} 月</h3>
+                  <div className="stats-glass stats-list">
+                    {items.map(exam => <ExamRow key={exam.id} exam={exam} current={exam.id === next?.id} now={now} onEdit={onEdit} />)}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </div>
+          <footer className="stats-note stats-privacy"><Icon name="shield" />考试仅存本机，导出 JSON 备份时会一并保存。</footer>
+        </div>
+      </section>
+    </div>
+  );
 }

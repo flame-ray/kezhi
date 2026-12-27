@@ -1,9 +1,9 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ScheduleSnapshot } from '../domain/schedule';
 import { defaultPresets } from '../data/demo';
 import { occurrenceDateKey } from '../domain/courseExceptions';
 import { downloadText } from '../exporting/scheduleExport';
-import { ImportWizard, type ImportWizardHandle } from '../components/ImportWizard';
+import { ImportWizard } from '../components/ImportWizard';
 import { DialogSurface } from '../ui/DialogSurface';
 import { Icon } from '../ui/Icon';
 import { Presence } from '../ui/Motion';
@@ -13,8 +13,7 @@ import { activityIcs, commonCourseCandidates, compareDay, createMember, decodeMe
 import './groups.css';
 
 type Controller = ReturnType<typeof useGroups>;
-export interface GroupsHandle { goBack: () => void }
-export const GroupsDialog = forwardRef<GroupsHandle, { controller: Controller; own: ScheduleSnapshot; onClose: () => void }>(function GroupsDialog({ controller, own, onClose }, ref) {
+export function GroupsDialog({ controller, own, onClose }: { controller: Controller; own: ScheduleSnapshot; onClose: () => void }) {
   const { state, ready, error, change, checkMember, syncing } = controller;
   const [groupId, setGroupId] = useState(''), [groupName, setGroupName] = useState('');
   const group = state.groups.find(g => g.id === groupId) ?? state.groups[0];
@@ -27,10 +26,9 @@ export const GroupsDialog = forwardRef<GroupsHandle, { controller: Controller; o
   const [wizard, setWizard] = useState(false), [authorized, setAuthorized] = useState(false);
   const [message, setMessage] = useState(''), [busy, setBusy] = useState(false), [confirmDelete, setConfirmDelete] = useState('');
   const [activityTitle, setActivityTitle] = useState('一起学习');
-  const file = useRef<HTMLInputElement>(null), wizardRef = useRef<ImportWizardHandle>(null), pending = useRef(false);
+  const file = useRef<HTMLInputElement>(null), pending = useRef(false);
   const native = getRuntimeCapabilities().schoolLogin !== 'unavailable';
-  const back = () => { if (wizard) wizardRef.current?.goBack(); else if (draft) setDraft(undefined); else onClose(); };
-  useImperativeHandle(ref, () => ({ goBack: back }));
+  const back = () => { if (draft) setDraft(undefined); else onClose(); };
   useEffect(() => { setSelected(group?.members.map(m => m.id) ?? []); setConfirmDelete(''); }, [group?.id]);
   const self = useMemo(() => {
     if (!own.courses.length || !own.termStartsOn || !own.teachingStartsOn) return undefined;
@@ -158,7 +156,7 @@ export const GroupsDialog = forwardRef<GroupsHandle, { controller: Controller; o
         }} />
       </div>
     </DialogSurface>
-    <Presence>{wizard && <ImportWizard ref={wizardRef} activeAccountId={group?.members.find(m => m.id === updating)?.binding?.accountId}
+    <Presence>{wizard && <ImportWizard activeAccountId={group?.members.find(m => m.id === updating)?.binding?.accountId}
       onClose={() => setWizard(false)} onStartManual={() => { setWizard(false); setMessage('请先在主课表手动录入，再通过分享文件添加成员'); }}
       onStartCalendarImport={() => { setWizard(false); setMessage('请先把日历导入为课表，再导出课表分享文件添加成员'); }}
       onRestore={snapshot => { try { receive(createMember('新成员', snapshot)); } catch (e) { setMessage(String(e)); setWizard(false); } }}
@@ -170,4 +168,4 @@ export const GroupsDialog = forwardRef<GroupsHandle, { controller: Controller; o
         receive(next);
       }} />}</Presence>
   </>;
-});
+}

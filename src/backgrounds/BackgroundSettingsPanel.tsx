@@ -53,7 +53,7 @@ export function BackgroundSettingsPanel() {
       <label className="background-range"><span>界面透光 <output>{Math.round((1-settings.surfaceOpacity) * 100)}%</output></span>
         <input type="range" min="0.06" max="0.7" step="0.01" value={Number((1-settings.surfaceOpacity).toFixed(2))} aria-label="界面透光程度"
           onChange={event => previewSettings({ surfaceOpacity: 1-Number(event.target.value) })} onPointerUp={commit} onPointerCancel={commit} onKeyUp={commit} onBlur={commit} />
-        <small>玻璃和简洁模式都适用。透光越高，背景越明显。</small>
+        <small>玻璃和简洁模式都适用；背景影响阅读时会自动增强对比度。</small>
       </label>
       <label className="background-range"><span>柔光遮罩 <output>{Math.round(settings.dim * 100)}%</output></span>
         <input type="range" min="0" max="0.75" step="0.01" value={settings.dim} aria-label="背景柔光遮罩"

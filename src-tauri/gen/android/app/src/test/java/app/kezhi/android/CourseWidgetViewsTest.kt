@@ -14,6 +14,7 @@ import android.widget.ListView
 import android.appwidget.AppWidgetManager
 import android.os.Bundle
 import android.os.Parcel
+import android.util.SizeF
 import android.widget.RemoteViews
 import android.content.ComponentName
 import android.content.res.Configuration
@@ -147,9 +148,13 @@ class CourseWidgetViewsTest {
     for (form in WidgetForm.values()) assertNotNull(render(form))
   }
   @Test fun listFactoryKeepsAllCoursesAndReloadsLocalData() {
-    val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(System.currentTimeMillis())
+    // Keep the fixture outside the current period so the live indicator does
+    // not depend on whether the test runs during a morning class.
+    val now = java.util.Calendar.getInstance()
+    val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(now.time)
+    val (start, end) = if (now.get(java.util.Calendar.HOUR_OF_DAY) < 12) "16:00" to "17:35" else "08:20" to "09:55"
     val events = org.json.JSONArray()
-    for (i in 1..35) events.put(org.json.JSONObject().put("date", date).put("start", "08:20").put("end", "09:55").put("title", "测试课程%02d".format(i)).put("location", "测试教室"))
+    for (i in 1..35) events.put(org.json.JSONObject().put("date", date).put("start", start).put("end", end).put("title", "测试课程%02d".format(i)).put("location", "测试教室"))
     CourseWidgetStore.save(context, org.json.JSONObject().put("version", 1).put("events", events).toString())
     val factory = CourseWidgetDayService.Factory(context, Intent().putExtra("width", 57f))
     factory.onCreate()
@@ -181,6 +186,80 @@ class CourseWidgetViewsTest {
     }
     CourseWidgetProvider.refresh(context, 712, small)
     assertNull(shadow.getViewFor(712).findViewById<View>(R.id.widget_day_rows))
+  }
+  private fun exactSizes(vararg sizes: SizeF) = Bundle().apply {
+    putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(*sizes))
+  }
+  @Test fun exactOnlyResizeShowsEveryCourseInOneAndTwoColumnsAndCanShrinkAgain() {
+    val id = 713
+    val manager = shadowOf(AppWidgetManager.getInstance(context))
+    manager.bindAppWidgetId(id, ComponentName(context, CourseWidgetProvider::class.java))
+    val date = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(System.currentTimeMillis())
+    val titles = listOf("高数", "英语")
+    val events = org.json.JSONArray()
+    titles.forEachIndexed { index, title ->
+      events.put(org.json.JSONObject().put("date", date).put("start", "0${index + 7}:00")
+        .put("end", "0${index + 7}:50").put("title", title).put("location", "301"))
+    }
+    CourseWidgetStore.save(context, org.json.JSONObject().put("version", 1).put("events", events).toString())
+    val cached = Bundle().apply {
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 240)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 240)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 220)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 220)
+    }
+    for (width in listOf(57f, 130f)) {
+      val delivered = exactSizes(SizeF(width, 550f))
+      CourseWidgetProvider.refresh(context, id, CourseWidgetProvider.resizeSnapshot(cached, delivered))
+      val view = manager.getViewFor(id)
+      val rows = view.findViewById<LinearLayout>(R.id.widget_day_rows)
+      assertEquals(View.VISIBLE, rows.visibility)
+      assertEquals(titles, (0 until rows.childCount).map {
+        rows.getChildAt(it).findViewById<TextView>(R.id.widget_day_row_title).text.toString().removePrefix("● ")
+      })
+      assertEquals(if (width < 112f) View.GONE else View.VISIBLE, view.findViewById<View>(R.id.widget_day_refresh).visibility)
+      cached.putAll(delivered)
+    }
+    val short = Bundle().apply {
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 90)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 90)
+    }
+    // Only height changed. Keep the 130dp width from the exact list, not the old 240dp width.
+    val resized = CourseWidgetProvider.resizeSnapshot(cached, short)
+    assertEquals((130f to 90f) to (130f to 90f), CourseWidgetProvider.sizes(resized))
+    CourseWidgetProvider.refresh(context, id, resized)
+    assertNotNull(manager.getViewFor(id).findViewById<View>(R.id.widget_time))
+    assertNull(manager.getViewFor(id).findViewById<View>(R.id.widget_next_title))
+    assertNull(manager.getViewFor(id).findViewById<View>(R.id.widget_day_rows))
+  }
+  @Test fun unorderedExactSizesApplyTheRightViewAfterRotation() {
+    val tall = SizeF(57f, 550f)
+    val short = SizeF(276f, 102f)
+    val click = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+    for (options in listOf(exactSizes(short, tall), exactSizes(tall, short))) {
+      val (portrait, landscape) = CourseWidgetProvider.sizes(options)
+      val views = CourseWidgetViews.responsive(context, portrait, landscape) { form, width, height ->
+        CourseWidgetViews.render(context, form, sample(), true, now, click, click, width, height)
+      }
+      for (orientation in listOf(Configuration.ORIENTATION_PORTRAIT, Configuration.ORIENTATION_LANDSCAPE)) {
+        val config = Configuration(context.resources.configuration).apply { this.orientation = orientation }
+        val rotated = context.createConfigurationContext(config)
+        val view = views.apply(rotated, FrameLayout(rotated))
+        assertEquals(orientation == Configuration.ORIENTATION_PORTRAIT, view.findViewById<View>(R.id.widget_day_rows) != null)
+        assertEquals(orientation == Configuration.ORIENTATION_LANDSCAPE, view.findViewById<View>(R.id.widget_next_title) != null)
+      }
+    }
+  }
+  @Test @Config(sdk = [28, 31]) fun emptyOrUnusableExactSizesUseLegacyBounds() {
+    val bounds = Bundle().apply {
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 57)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 276)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 102)
+      putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 550)
+    }
+    for (options in listOf(Bundle(), exactSizes(), exactSizes(SizeF(0f, 550f)))) {
+      assertEquals((57f to 550f) to (276f to 102f), CourseWidgetProvider.sizes(Bundle(bounds).apply { putAll(options) }))
+    }
   }
   @Test fun largeFontsKeepTallDayModeAndReadableUnclippedRows() {
     val configuration = Configuration(context.resources.configuration).apply { fontScale = 1.5f }

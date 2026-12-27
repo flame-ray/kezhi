@@ -21,6 +21,38 @@ function course(id: string, overrides: Partial<CourseMeeting> = {}): CourseMeeti
 }
 
 describe("schedule sync module", () => {
+  it("reserves unchanged sessions before matching a moved one, even after an earlier sync kept local IDs", () => {
+    const local = [course("old", { day: 1 }), course("same", { day: 2 })];
+    for (const id of ["same", "new-id"]) {
+      const official = [course(id, { day: 2 }), course("moved", { day: 3, location: "B102" })];
+      const plan = createScheduleSyncPlan(local, official);
+      expect(plan.unchangedCount).toBe(1);
+      expect(plan.changes).toMatchObject([{ kind: "modified", local: { id: "old" }, official: { id: "moved" } }]);
+      const applied = applyScheduleSyncPlan(local, plan, { [plan.changes[0].id]: "official" });
+      expect(createScheduleSyncPlan(applied, official).changes).toEqual([]);
+    }
+  });
+
+  it("recognizes the same set of weeks and an empty optional note without changing the input", () => {
+    const local = [course("same", { weeks: [4, 2, 1, 3, 3], note: "" })];
+    expect(createScheduleSyncPlan(local, [course("same")]).changes).toEqual([]);
+    expect(local[0].weeks).toEqual([4, 2, 1, 3, 3]);
+    expect(createScheduleSyncPlan(local, [course("same", { weeks: [1, 2, 3] })]).changes[0].changedFields).toEqual(["周次"]);
+  });
+
+  it("uses legacy school IDs only when a course has no explicit source", () => {
+    const local = [course("zf-my-course", { source: "local" }), course("portal-old", { source: undefined })];
+    expect(createScheduleSyncPlan(local, []).changes).toMatchObject([{ kind: "removed", local: { id: "portal-old" } }]);
+  });
+
+  it("prefers a known section over a different section whose room and time are closer", () => {
+    const local = [course("removed", { sourceKey: "other" }), course("changed", { day: 2, location: "B102" })];
+    const official = [course("new-id", { weeks: [1, 2] })];
+    expect(createScheduleSyncPlan(local, official).changes).toMatchObject([
+      { kind: "modified", local: { id: "changed" } }, { kind: "removed", local: { id: "removed" } },
+    ]);
+  });
+
   it("finds additions, removals, modifications, and unchanged courses", () => {
     const local = [
       course("same"),

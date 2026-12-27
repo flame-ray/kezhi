@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useBackground } from "./BackgroundProvider";
+import { sampleBackground } from "./backgroundContrast";
 import "./background.css";
 
 export function BackgroundLayer() {
@@ -25,6 +26,16 @@ export function BackgroundLayer() {
   useEffect(() => { setFailed(false); setPlaying(false); }, [assetUrl, playbackRetry]);
 
   useEffect(() => {
+    // Discard the previous asset's sample while the new poster is loading.
+    delete document.documentElement.dataset.backgroundBright;
+    delete document.documentElement.dataset.backgroundDark;
+    return () => {
+      delete document.documentElement.dataset.backgroundBright;
+      delete document.documentElement.dataset.backgroundDark;
+    };
+  }, [posterUrl]);
+
+  useEffect(() => {
     const element = video.current;
     if (!element || !isVideo) return;
     let active = true;
@@ -43,6 +54,12 @@ export function BackgroundLayer() {
   return <>
     <div className="background-layer app-background" aria-hidden="true" data-kind={asset.kind}>
       <img className="app-background-media" src={!isVideo && shouldMove ? assetUrl : posterUrl} alt="" draggable={false}
+        onLoad={event => {
+          const sample = sampleBackground(event.currentTarget);
+          if (!sample) return;
+          document.documentElement.dataset.backgroundBright = String(sample.bright);
+          document.documentElement.dataset.backgroundDark = String(sample.dark);
+        }}
         onError={() => reportPlaybackIssue("背景图片无法显示，请在设置中重新选择背景或恢复默认。")} />
       {isVideo && <video ref={video} className={`app-background-media app-background-video${playing ? " is-playing" : ""}`}
         src={assetUrl} poster={posterUrl} muted loop playsInline preload={shouldMove ? "auto" : "none"}

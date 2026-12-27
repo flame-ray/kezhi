@@ -14,25 +14,27 @@ export function buildWeekView(
 ): WeekView {
   const startsOn = dateForCourse(calendar, week, 1);
 
-  return {
-    week,
-    startsOn,
-    days: Array.from({ length: 7 }, (_, index) => {
-      const day = (index + 1) as DayOfWeek;
-      const date = dateForCourse(calendar, week, day);
-      return {
-        day,
-        date,
-        beforeTeaching: !isTeachingDate(calendar, date),
-        inactiveMeetings: courses
-          .filter((course) => course.day === day && !course.weeks.includes(week) && !course.occurrence && !course.suppressedWeeks?.includes(week))
-          .sort((a, b) => a.startPeriod - b.startPeriod),
-        meetings: courses
-          .filter((course) => course.day === day && course.weeks.includes(week))
-          .sort((a, b) => a.startPeriod - b.startPeriod),
-      };
-    }),
-  };
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const day = (index + 1) as DayOfWeek;
+    const date = dateForCourse(calendar, week, day);
+    return {
+      day, date, beforeTeaching: !isTeachingDate(calendar, date),
+      meetings: [] as CourseMeeting[],
+      inactiveMeetings: [] as CourseMeeting[],
+    };
+  });
+  for (const course of courses) {
+    const day = days[course.day - 1];
+    if (!day) continue;
+    if (course.weeks.includes(week)) day.meetings.push(course);
+    else if (!course.occurrence && !course.suppressedWeeks?.includes(week)) day.inactiveMeetings.push(course);
+  }
+  const byPeriod = (a: CourseMeeting, b: CourseMeeting) => a.startPeriod - b.startPeriod;
+  for (const day of days) {
+    day.meetings.sort(byPeriod);
+    day.inactiveMeetings.sort(byPeriod);
+  }
+  return { week, startsOn, days };
 }
 
 export function moveMeeting(

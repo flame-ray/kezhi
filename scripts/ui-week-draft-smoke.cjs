@@ -53,7 +53,12 @@ fs.mkdirSync(out,{recursive:true});
   await page.keyboard.press("Escape");await page.waitForTimeout(350);
   await page.screenshot({path:path.join(out,"overlap-fixed.png")});
   const cell=active.getByRole("button",{name:/周六 .*第 3 节/});
+  // Simulate a vertical scroll before the first long press. The two
+  // adjacent weeks still have their initial scroll positions.
+  const scroll = active.locator(".calendar-scroll");
+  await scroll.evaluate(e=>{e.scrollTop=63});
   await cell.scrollIntoViewIfNeeded();
+  assert(await scroll.evaluate(e=>e.scrollTop>30));
   await page.waitForTimeout(400);
   const box=await cell.boundingBox(),cdp=await context.newCDPSession(page);
   const touch=async(type,x=box.x+box.width/2,y=box.y+box.height/2)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:type==="touchEnd"?[]:[{x,y}]});
@@ -72,6 +77,9 @@ fs.mkdirSync(out,{recursive:true});
   assert.equal(await page.getByLabel(/^开始节次/).inputValue(),"2");
   assert.equal(await page.getByLabel(/^结束节次/).inputValue(),"4");
   assert.equal(await page.getByLabel(/^星期/).inputValue(),"6");
+  await page.getByRole("button",{name:"仅第 1 周"}).click();
+  assert.equal(await page.getByLabel(/^开始周/).inputValue(),"1");
+  assert.equal(await page.getByLabel(/^结束周/).inputValue(),"1");
   await page.keyboard.press("Escape");await page.waitForTimeout(350);
   console.log("PASS arrow range transferred to course editor");
   await touch("touchStart");await touch("touchMove",box.x+box.width/2-15);await page.waitForTimeout(950);await touch("touchEnd");await page.waitForTimeout(500);

@@ -44,12 +44,15 @@ fs.mkdirSync(out,{recursive:true});
    const before=await page.locator(".week-date strong").textContent();
    await touch(300,235,-100,0,true);await wait();
    assert.equal(await page.locator(".week-date strong").textContent(),before);
-   assert.equal(parseFloat(await page.locator(".week-swipe-track").evaluate(el=>el.style.getPropertyValue("--week-drag"))),0);
+   assert(await page.locator(".week-swipe-viewport").evaluate(el=>Math.abs(el.getBoundingClientRect().left-el.querySelector(".active-page").getBoundingClientRect().left)<1));
  });
  await test("consecutive week swipes settle cleanly",async()=>{
-   for(let i=0;i<3;i++){await touch(310,240,-180,0);await wait()}
-   assert((await page.locator(".week-date strong").textContent()).includes("4"));
-   assert.equal(parseFloat(await page.locator(".week-swipe-track").evaluate(el=>el.style.getPropertyValue("--week-drag"))),0);
+   const weekNumber=async()=>Number((await page.locator(".week-date strong").textContent()).match(/\d+/)[0]);
+   const before=await weekNumber();
+   const step=before<=27 ? 1 : -1;
+   for(let i=0;i<3;i++){await touch(step>0?310:62,240,-180*step,0);await wait()}
+   assert.equal(await weekNumber(),before+3*step);
+   assert(await page.locator(".week-swipe-viewport").evaluate(el=>Math.abs(el.getBoundingClientRect().left-el.querySelector(".active-page").getBoundingClientRect().left)<1));
  });
  await test("compact keyboard-sized viewport keeps save reachable",async()=>{
    await page.locator(".create-action").click();await wait();
@@ -102,7 +105,7 @@ fs.mkdirSync(out,{recursive:true});
    await np.getByLabel("学号 / 登录账号").fill("visual-student");
    await np.getByLabel("登录密码",{exact:false}).fill("visual-test-only");
    await np.waitForTimeout(420);await np.screenshot({path:path.join(out,"20-native-account.png")});
-   await np.getByRole("button",{name:"进入学校登录",exact:true}).click();
+   await np.getByRole("button",{name:"保存连接并登录",exact:true}).click();
    await np.getByRole("button",{name:"读取课表",exact:true}).waitFor();
    await np.waitForTimeout(420);await np.screenshot({path:path.join(out,"21-native-calendar.png")});
    await np.getByRole("button",{name:"读取课表",exact:true}).click();

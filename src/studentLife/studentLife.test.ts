@@ -50,6 +50,32 @@ describe('assignments', () => {
   });
 });
 describe('real-date departure', () => {
+  it('covers the end of week 30 even when checking well before the semester', () => {
+    const last = { ...course, day: 7 as const, weeks: [31, 30, 30] };
+    const result = nextDeparture([last], defaultPresets[0], calendar, new Date(2026, 0, 1));
+    expect(result).toHaveLength(1);
+    expect(result[0].start).toEqual(new Date(2027, 3, 11, 8, 20));
+    expect(nextDeparture([last], defaultPresets[0], calendar, result[0].end)).toEqual([]);
+  });
+  it('returns all active classes or only the earliest simultaneous starts', () => {
+    const same = { ...course, id:'same', endPeriod:1 };
+    const later = { ...course, id:'later', startPeriod:2 };
+    const lessons = [course, same, later];
+    const ids = (hour: number, minute: number) => nextDeparture(lessons, defaultPresets[0], calendar, new Date(2026,8,17,hour,minute)).map(item => item.course.id);
+    expect(ids(8, 19)).toEqual(['same', 'stable']);
+    expect(ids(9, 5)).toEqual(['stable']);
+    expect(ids(9, 10)).toEqual(['stable', 'later']);
+  });
+  it('refuses missing, reversed, malformed or out-of-day times and moved-away markers', () => {
+    const now = new Date(2026,8,17,7);
+    const single = { ...course, endPeriod:1 };
+    for (const [start, end] of [['08:30','08:30'], ['09:00','08:00'], ['08:10','09:60'], ['24:00','25:00'], ['8:20','09:00']]) {
+      const preset = { ...defaultPresets[0], periods:[{ index:1, start, end }] };
+      expect(nextDeparture([single], preset, calendar, now)).toEqual([]);
+    }
+    const occurrence = { courseId: 'stable', originalDate: '2026-09-17', originalWeek: 1, kind: 'move' as const, marker: true };
+    expect(nextDeparture([{ ...course, occurrence }], defaultPresets[0], calendar, now)).toEqual([]);
+  });
   it('ignores pre-teaching dates and inactive weeks', () => {
     const before = nextDeparture([{ ...course, day:1 }, course],defaultPresets[0],calendar,new Date(2026,8,14,7));
     expect(before[0].start.getDate()).toBe(17);
@@ -85,6 +111,7 @@ describe('persistent schedule update inbox', () => {
     expect(handled.history[0].items[0].choice).toBe('local');
     const next = { ...s,studentLife:{ assignments:[],updates:handled } };
     expect(recordSchoolCheck(next,official).pending).toBeUndefined();
+    expect(recordSchoolCheck(next,[{ ...official[0], weeks: [5,3,1,3], note: '' }]).pending).toBeUndefined();
     expect(recordSchoolCheck(next,official,new Date(),true).pending).toBeDefined();
     expect(recordSchoolCheck(next,[{ ...official[0],location:'又换教室' }]).pending).toBeDefined();
   });

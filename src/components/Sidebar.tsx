@@ -14,11 +14,12 @@ const secondaryItems = [
 
 interface SidebarProps {
   active: string;
+  settingsOpen: boolean;
   schoolName?: string;
   onNavigate: (item: string) => void;
 }
 
-export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate }: SidebarProps) {
+export function Sidebar({ active, settingsOpen, schoolName = "尚未连接学校", onNavigate }: SidebarProps) {
   const navigationRef = useRef<HTMLElement>(null);
   return (
     <aside className="sidebar">
@@ -43,8 +44,9 @@ export function Sidebar({ active, schoolName = "尚未连接学校", onNavigate 
           </button>
         ))}
         <button
-          className={`nav-item mobile-nav-item ${active === "设置" ? "active" : ""}`}
-          aria-current={active === "设置" ? "page" : undefined}
+          className={`nav-item mobile-nav-item ${settingsOpen ? "active" : ""}`}
+          aria-expanded={settingsOpen}
+          aria-haspopup="dialog"
           aria-label="设置"
           onClick={() => onNavigate("设置")}
         >

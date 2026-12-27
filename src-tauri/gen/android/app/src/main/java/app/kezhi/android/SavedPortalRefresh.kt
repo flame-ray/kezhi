@@ -110,8 +110,6 @@ internal class SavedPortalRefresh(
     } catch (_: Exception) { finish(error = "无法启动已保存连接，请打开学校登录页重试") }
   }
 
-  fun cancel() = finish(error = "已取消课表刷新")
-
   private fun navigation(url: String): Boolean {
     if (SavedPortalPolicy.isAllowedUrl(url, allowedHosts)) return false
     finish(error = "学校跳转到了未确认的登录网址，请打开已保存连接确认后重试")

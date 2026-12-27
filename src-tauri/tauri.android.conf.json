@@ -16,7 +16,7 @@
     "icon": ["icons/icon.png"],
     "android": {
       "minSdkVersion": 24,
-      "versionCode": 20000
+      "versionCode": 20102
     }
   }
 }

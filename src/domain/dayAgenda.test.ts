@@ -36,6 +36,6 @@ describe("daily agenda", () => {
   it("reports live course state using the active timetable", () => {
     const course = { ...demoCourses[0], startPeriod: 1, endPeriod: 2 };
     expect(agendaCourseState(course, defaultPresets[0], new Date(2026, 8, 17, 12), new Date(2026, 8, 17, 8, 30))).toBe("active");
-    expect(agendaCourseState(course, defaultPresets[0], new Date(2026, 8, 17, 12), new Date(2026, 8, 17, 10, 0))).toBe("finished");
+    expect(agendaCourseState(course, defaultPresets[0], new Date(2026, 8, 17, 12), new Date(2026, 8, 17, 9, 55))).toBe("finished");
   });
 });

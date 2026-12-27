@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-export const MOTION = { enter: 480, exit: 200, standard: 300, spring: 620, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+export const MOTION = { exit: 200, standard: 300, spring: 250, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 export function reducedMotion(): boolean {
   return typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 }
@@ -64,10 +64,13 @@ export function Presence({ children }: { children: ReactNode }) {
     }
   }, [children, visible]);
   useLayoutEffect(() => {
-    if (visible) return;
-    const timer = window.setTimeout(() => setRetained(false), reducedMotion() ? 0 : MOTION.exit);
+    if (visible || !retained) return;
+    const timer = window.setTimeout(() => {
+      latest.current = null;
+      setRetained(false);
+    }, reducedMotion() ? 0 : MOTION.exit);
     return () => window.clearTimeout(timer);
-  }, [visible]);
+  }, [visible, retained]);
   if (!visible && !retained) return null;
   return <PresenceContext.Provider value={!visible}>{visible ? children : latest.current}</PresenceContext.Provider>;
 }
@@ -83,11 +86,11 @@ export function MotionRegion({ motionKey, className = "", children }: { motionKe
     const element = ref.current;
     if (element) element.scrollTop = 0;
     if (!element || reducedMotion() || !element.animate) return;
+    const initial = typeof motionKey === "number" ? `translate3d(${direction * 12}px,0,0)` : "translate3d(0,8px,0)";
     const animation = element.animate([
-      { opacity: .6, transform: `translate3d(${direction * 18}px, 0, 0) scale(.995)`, offset: 0, easing: "cubic-bezier(.16,.8,.2,1)" },
-      { opacity: 1, transform: `translate3d(${-direction * 1.5}px, 0, 0) scale(1)`, offset: .7, easing: "ease-out" },
-      { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)", offset: 1 },
-    ], { duration: 380, easing: "linear" });
+      { opacity: .45, transform: initial },
+      { opacity: 1, transform: "translate3d(0,0,0)" },
+    ], { duration: MOTION.standard, easing: MOTION.easing });
     return () => animation.cancel();
   }, [motionKey]);
   return <div ref={ref} className={className}>{children}</div>;

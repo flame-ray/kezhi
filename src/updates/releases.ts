@@ -1,6 +1,11 @@
 export const OFFICIAL_RELEASES_URL = 'https://github.com/flame-ray/kezhi/releases';
 export const RELEASE_API_URL = 'https://api.github.com/repos/flame-ray/kezhi/releases/latest';
 export interface ReleaseInfo { version: string; notes: string; publishedAt: string; assets: { name: string; size: number }[] }
+export function hasAndroidReleaseAsset(release: ReleaseInfo): boolean {
+  const name = `Kezhi-${release.version}-arm64.apk`;
+  const matches = release.assets.filter(asset => asset.name === name);
+  return matches.length === 1 && matches[0].size > 0 && matches[0].size <= 200 * 1024 * 1024;
+}
 function versionParts(value: string): number[] | undefined {
   if (!/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value)) return undefined;
   const parts = value.replace(/^v/, '').split('.').map(Number);

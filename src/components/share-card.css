@@ -1,0 +1,13 @@
+.share-card-dialog { width:min(540px,calc(100vw - 32px)); }
+.share-card-body { overflow:auto; padding:0 22px 20px; }
+.share-card-controls { display:grid;grid-template-columns:1fr 1.5fr;gap:12px; }
+.share-card-controls label,.share-card-name { display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--muted); }
+.share-card-controls :is(input,select),.share-card-name input { width:100%;min-width:0;padding:10px; }
+.share-card-theme { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; font-size:12px; color:var(--muted); white-space:nowrap; }
+.share-card-theme select { width:auto; flex:0 1 160px; min-width:120px; padding:9px 12px; }
+.share-card-toggles { display:flex;gap:14px;flex-wrap:wrap;margin:17px 0;font-size:12px; }
+.share-card-toggles label { display:flex;align-items:center;gap:5px; }
+.share-card-body p { font-size:11px;color:var(--muted);line-height:1.6; }
+.share-card-preview { background:var(--surface-soft);border-radius:18px;padding:12px;max-height:42vh;overflow:auto;text-align:center; }
+.share-card-preview canvas { display:block;width:100%;height:auto;border-radius:10px; }
+@media(max-width:760px) { .share-card-dialog { width:100%; } }

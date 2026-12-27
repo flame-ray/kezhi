@@ -34,17 +34,6 @@ export interface SchedulePayload {
   rows: unknown;
 }
 
-export interface PortalResourceRequest extends SchoolLoginRequest {
-  endpointUrl: string;
-}
-
-export interface PortalResourcePayload {
-  body: string;
-  contentType: string;
-  status: number;
-  sourceUrl: string;
-}
-
 export interface LoginCredentialKey {
   schoolId: string;
   accountId: string;
@@ -84,54 +73,18 @@ export function refreshSavedSchoolPage(request: SchoolLoginRequest): Promise<Por
   return invoke<PortalPageSnapshot>('refresh_saved_school_page', { request });
 }
 
-export function fetchPortalResource(request: PortalResourceRequest): Promise<PortalResourcePayload> {
-  return invoke<PortalResourcePayload>("fetch_portal_resource", { request });
-}
-
-export interface PortalSubmitRequest extends SchoolLoginRequest {
-  endpointUrl: string;
-  method: "POST" | "GET";
-  body?: string;
-  contentType?: string;
-}
-
-export interface PortalSubmitPayload {
-  body: string;
-  contentType: string;
-  status: number;
-  sourceUrl: string;
-  elapsedMs: number;
-}
-
-export interface PortalClockPayload {
-  serverDate?: string;
-  localSentAt: number;
-  localReceivedAt: number;
-  status: number;
-}
-
-/** 发起一次真实的选课提交，只在用户自己学习并确认过的同域地址上生效 */
-export function submitPortalRequest(request: PortalSubmitRequest): Promise<PortalSubmitPayload> {
-  return invoke<PortalSubmitPayload>("submit_portal_request", { request });
-}
-
-/** 读取学校服务器时间，用于校准本机时钟 */
-export function probePortalClock(request: PortalResourceRequest): Promise<PortalClockPayload> {
-  return invoke<PortalClockPayload>("probe_portal_clock", { request });
-}
-
 export async function readPortalPageSnapshot(request: SchoolLoginRequest): Promise<PortalPageSnapshot> {
   const status = await getSchoolLoginStatus(request);
-  if (!status.windowOpen && !status.pageSnapshot) throw new Error("学校页面已关闭，请重新打开学习模式");
+  if (!status.windowOpen && !status.pageSnapshot) throw new Error("学校页面已关闭，请重新打开教务系统");
   if (status.pageSnapshot) {
     try {
       const parsed = JSON.parse(status.pageSnapshot) as PortalPageSnapshot;
       if (parsed && typeof parsed.pageUrl === "string") return parsed;
     } catch {
-      throw new Error("学校页面结构读取失败，请重新进入选课页");
+      throw new Error("学校页面结构读取失败，请重新进入课表页");
     }
   }
-  if (!status.currentUrl) throw new Error("没有读取到学校页面，请先进入选课页");
+  if (!status.currentUrl) throw new Error("没有读取到学校页面，请先进入课表页");
   return { pageUrl: status.currentUrl, title: new URL(status.currentUrl).hostname, headings: [], forms: [], links: [], resources: [] };
 }
 

@@ -26,6 +26,7 @@
 }
 :root .calendar-glass-view .day-heading.today span { color: var(--primary); font-weight: 650; }
 :root .calendar-glass-view .day-heading.today strong { background: var(--primary); color: var(--on-primary); }
+:root[data-theme="light"] .calendar-glass-view .day-heading.today strong { background: var(--primary-dark); }
 .calendar-glass-view .period-label { gap: 1px; }
 .calendar-glass-view .period-label strong { margin-bottom: 3px; font-size: 13px; font-weight: 600; }
 .calendar-glass-view .period-label :is(span, small) { font-size: 9px; line-height: 1.45; font-variant-numeric: tabular-nums; }
@@ -43,10 +44,10 @@
   box-shadow: none;
   transform: none;
   filter: none;
-  transition: transform 180ms var(--ease-standard);
+  transition: transform 270ms cubic-bezier(.2,1.5,.4,1);
 }
 :root .calendar-glass-view .course-card:hover { box-shadow: none; transform: none; }
-:root .calendar-glass-view .course-card:active { transform: scale(.975); }
+:root .calendar-glass-view .course-card:active { transform: scale(.97); transition: transform 110ms ease-out; }
 .calendar-glass-view .course-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -60,7 +61,7 @@
   word-break: normal;
   overflow-wrap: anywhere;
 }
-:root .calendar-glass-view :is(.course-meta, .course-teacher) { color: color-mix(in srgb, var(--text) 68%, transparent); font-size: 10px; }
+:root .calendar-glass-view :is(.course-meta, .course-teacher) { color: color-mix(in srgb, var(--text) 78%, transparent); font-size: 10px; }
 .calendar-glass-view .course-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
 .calendar-glass-view .course-meta svg { display: none; }
 .calendar-glass-view .course-teacher { line-height: 1.4; }
@@ -136,14 +137,22 @@
   :root .agenda-glass-view .agenda-course:hover { transform: translateY(-1px); }
   :root .agenda-glass-view .date-strip button:hover { transform: translateY(-1px); }
 }
+/* Tablet layout leaves the course grid alongside the open details panel. */
+@media screen and (min-width: 761px) and (max-width: 1000px) {
+  :root .calendar-glass-view .calendar-grid { grid-template-columns: 42px repeat(7, minmax(0, 1fr)); }
+  .calendar-glass-view .day-heading strong { min-width: 36px; padding-inline: 2px; font-size: 11px; }
+  :root .calendar-glass-view .course-card { margin-inline: 2px; padding: 7px 3px 19px; gap: 5px; }
+  .calendar-glass-view .course-title { font-size: 11px; }
+  .calendar-glass-view :is(.course-teacher, .course-badge) { display: none; }
+  :root .empty-schedule-overlay.empty-schedule-glass { left: 42px; }
+}
 @media (max-width: 760px) {
   :root .calendar-glass-view .calendar-grid { --calendar-row: 76px; grid-template-columns: 35px repeat(7, minmax(0, 1fr)); grid-template-rows: 57px repeat(var(--period-count),var(--calendar-row)); padding: 0 0 6px; }
   .calendar-glass-view .calendar-corner span { font-size: 9px; }
   .calendar-glass-view .day-heading { gap: 2px; padding-block: 5px; }
-  .calendar-glass-view .day-heading span { font-size: 9px; }
+  .calendar-glass-view .day-heading span { font-size: 10px; }
   .calendar-glass-view .day-heading strong { min-width: 31px; height: 25px; padding-inline: 2px; border-radius: 9px; font-size: 10px; }
   .calendar-glass-view .period-label strong { font-size: 11px; font-weight: 550; }
-  .calendar-glass-view .period-label :is(span, small) { font-size: 7.5px; line-height: 1.5; }
   :root .calendar-glass-view .course-card { padding: 7px 3px 22px; margin: 3px 1.5px; border-width: 0; border-radius: 9px; gap: 6px; }
   .calendar-glass-view .course-title { font-size: clamp(10px, 2.8vw, 12px); line-height: 1.45; font-weight: 600; letter-spacing: -.025em; -webkit-line-clamp: 5; }
   :root .calendar-glass-view .course-meta { font-size: 8px; line-height: 1.45; }
@@ -186,8 +195,7 @@
   :root .calendar-glass-view .calendar-grid { grid-template-columns: 31px repeat(7, minmax(0,1fr)); }
   :root .calendar-glass-view .course-card { padding-inline: 2px; margin-inline: 1px; border-radius: 8px; }
   .calendar-glass-view .course-title { font-size: 10px; letter-spacing: -.035em; }
-  :root .calendar-glass-view .course-meta { font-size: 7.5px; }
-  .calendar-glass-view .day-heading strong { min-width: 28px; font-size: 9px; }
+  .calendar-glass-view .day-heading strong { min-width: 28px; }
   :root .empty-schedule-overlay.empty-schedule-glass { left: 31px; padding-inline: 12px; }
   .empty-schedule-glass h2 { font-size: 18px; }
   :root .agenda-glass-view .today-hero { padding-inline: 16px; }

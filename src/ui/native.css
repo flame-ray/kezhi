@@ -1,0 +1,30 @@
+/* Stringers Native. Shared surfaces, typography and contrast. */
+:root[data-theme] {
+  --native-panel:var(--content-fill);
+  --native-accent:var(--primary);
+  --native-action:#1072e3;
+  --native-on-action:#fff;
+  --native-well:var(--surface-soft);
+  --native-rim:var(--lens-edge);
+  --native-hairline:color-mix(in srgb,var(--text) 10%,transparent);
+  --native-muted:color-mix(in srgb,var(--text) 63%,transparent);
+  --native-shadow:0 10px 30px #1111130d,0 2px 5px #11111304,inset 0 1px 0 var(--lens-glint);
+  --native-radius:26px;
+  --native-blur:blur(24px) saturate(135%);
+  --native-page:clamp(14px,4.4vw,20px);
+  --motion-out:cubic-bezier(.2,.75,.25,1);
+  --motion-spring:cubic-bezier(.21,1.38,.38,1);
+}
+:root[data-theme="light"]:not([data-background="custom"]) { --native-panel:rgba(255,255,255,.75); }
+:root[data-theme="dark"] {
+  --native-shadow:0 10px 30px #0002,inset 0 1px 0 var(--lens-glint);
+  --native-action:#a5d0ff; --native-on-action:#10273c;
+}
+:root[data-theme="dark"]:not([data-background="custom"]) { --native-panel:rgba(44,44,48,.66); }
+:root[data-palette="amber"] { --native-action:#f2c97a; --native-on-action:#17140e; }
+:root[data-theme][data-appearance="solid"] { --native-blur:none; --native-shadow:none; --native-rim:transparent; }
+:root[data-appearance="solid"][data-theme]:not([data-background="custom"]) { --native-panel:var(--surface); }
+:root[data-theme] body {
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}

@@ -2,6 +2,7 @@ import {
   forwardRef,
   useImperativeHandle,
   memo,
+  useMemo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -27,7 +28,7 @@ import { groupWeekCards, type WeekCardGroup } from "../domain/weekCardGroups";
 const dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 const shortDayNames = ["一", "二", "三", "四", "五", "六", "日"];
 
-export interface WeekCalendarHandle { cancelDraft: () => boolean; cancelOverlay: () => boolean; }
+export interface WeekCalendarHandle { cancelDraft: () => boolean; }
 interface DraftRange { day: DayOfWeek; startPeriod: number; endPeriod: number; }
 
 interface WeekCalendarProps {
@@ -60,11 +61,11 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   onChangeWeek,
 }: WeekCalendarProps, ref) {
   const [draft, setDraft] = useState<DraftRange>();
+  const suppressSwipeClick = useRef(false);
   const [overlap, setOverlap] = useState<WeekCardGroup>();
   useImperativeHandle(ref, () => ({
     cancelDraft: () => { if (!draft) return false; setDraft(undefined); return true; },
-    cancelOverlay: () => { if (!overlap) return false; setOverlap(undefined); return true; },
-  }), [draft, overlap]);
+  }), [draft]);
   useEffect(() => { setOverlap(undefined); }, [view.week]);
   useEffect(() => { setDraft(undefined); }, [view.week, preset]);
   useEffect(() => {
@@ -82,6 +83,7 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   const transitionTimerRef = useRef<number | undefined>(undefined);
   const settleAnimationRef = useRef<Animation | undefined>(undefined);
   const transitioningRef = useRef(false);
+  const committedBySwipe = useRef(false);
   const gestureRef = useRef<{
     pointerId: number;
     startX: number;
@@ -94,6 +96,7 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   } | undefined>(undefined);
   const settlingDelta = useRef<WeekDelta>(0);
   const dragOffsetRef = useRef(0);
+  const previousWeek = useRef(view.week);
 
   const markSwiping = (active: boolean) => {
     viewportRef.current?.classList.toggle("swiping", active);
@@ -105,7 +108,9 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   };
 
   const writeTrackOffset = (offset: number) => {
-    trackRef.current?.style.setProperty("--week-drag", `${offset}px`);
+    // Updating an inherited CSS custom property invalidates styles throughout
+    // all three calendar pages on every frame. Touch only the compositor track.
+    if (trackRef.current) trackRef.current.style.transform = `translate3d(calc(-100% + ${offset}px),0,0)`;
   };
 
   const scheduleTrackOffset = (offset: number) => {
@@ -129,7 +134,9 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
     if (delta !== 0) {
       // Keep the final animation frame until React has replaced all three pages.
       // The layout effect recenters before paint, so the old page never flashes.
+      committedBySwipe.current = true;
       flushSync(() => onChangeWeek(delta));
+      committedBySwipe.current = false;
       return;
     }
     settleAnimationRef.current?.cancel();
@@ -141,6 +148,9 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   };
 
   useLayoutEffect(() => {
+    const direction = Math.sign(view.week - previousWeek.current);
+    previousWeek.current = view.week;
+    const bySwipe = committedBySwipe.current;
     settleAnimationRef.current?.cancel();
     settleAnimationRef.current = undefined;
     gestureRef.current = undefined;
@@ -153,6 +163,28 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
     trackRef.current?.classList.remove("settling");
     dragOffsetRef.current = 0;
     writeTrackOffset(0);
+    const page = activePageRef.current;
+    if (!page || !direction || reducedMotion() || !page.animate) return;
+    // After a finger swipe the preview is already in place. Give it a small
+    // settling wave, never fade out or replay the incoming page transition.
+    const running: Animation[] = [];
+    const dates = page.querySelector(".calendar-dates");
+    const courses = page.querySelector(".calendar-scroll");
+    // Animate two surfaces, not one layer per date and course. A swiped page
+    // is already visible, so it must start at its exact preview position.
+    if (dates) running.push(dates.animate([
+      { transform:"none" },
+      { transform:"translate3d(0,-2px,0)", offset:.4 },
+      { transform:"none" },
+    ], { id:"date-wave", duration:250, easing:"ease-in-out" }));
+    if (courses) running.push(courses.animate(bySwipe ? [
+      { transform:"none" }, { transform:"translate3d(0,1.5px,0)", offset:.4 }, { transform:"none" },
+    ] : [
+      { transform:"translate3d(" + direction * 12 + "px,4px,0)" },
+      { transform:"translate3d(0,-1px,0)", offset:.7 },
+      { transform:"none" },
+    ], { id:"course-wave", duration:bySwipe ? 225 : 310, easing:"cubic-bezier(.18,.64,.23,1)" }));
+    return () => running.forEach(animation => animation.cancel());
   }, [view.week]);
 
   useEffect(() => () => {
@@ -162,12 +194,10 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
   }, []);
 
   const beginSwipe = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.isPrimary) suppressSwipeClick.current = false;
     if (!event.isPrimary || event.pointerType === "mouse" || transitioningRef.current) return;
-    if ((event.target as HTMLElement).closest(".course-card, .course-range-picker, .course-draft-slot")) return;
+    if ((event.target as HTMLElement).closest(".course-range-picker, .course-draft-slot")) return;
     setDraft(undefined);
-    const scrollTop = activePageRef.current?.scrollTop ?? 0;
-    if (previousPageRef.current) previousPageRef.current.scrollTop = scrollTop;
-    if (nextPageRef.current) nextPageRef.current.scrollTop = scrollTop;
     gestureRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -191,7 +221,15 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
         return;
       }
       if (Math.abs(deltaX) < 8) return;
+      // Sync offscreen pages only after horizontal intent. Doing this on
+      // pointerdown emits scroll events that can cancel a stationary long press.
+      const scrollTop = activePageRef.current?.querySelector(".calendar-scroll")?.scrollTop ?? 0;
+      for (const ref of [previousPageRef, nextPageRef]) {
+        const preview = ref.current?.querySelector(".calendar-scroll");
+        if (preview && preview.scrollTop !== scrollTop) preview.scrollTop = scrollTop;
+      }
       gesture.horizontal = true;
+      suppressSwipeClick.current = true;
       markSwiping(true);
       event.currentTarget.setPointerCapture(event.pointerId);
     }
@@ -254,17 +292,26 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
     <div
       ref={viewportRef}
       className="week-swipe-viewport calendar-glass-view"
+      onClickCapture={event => {
+        if (event.detail && (suppressSwipeClick.current || transitioningRef.current)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
       onPointerDown={beginSwipe}
       onPointerMove={moveSwipe}
       onPointerUp={finishSwipe}
       onPointerCancel={cancelSwipe}
       onLostPointerCapture={event => { if (event.target === event.currentTarget) cancelSwipe(event); }}
     >
-      <div ref={trackRef} className="week-swipe-track">
-        <div ref={previousPageRef} className="calendar-scroll week-page" aria-hidden="true">
+      <div ref={trackRef} className="week-swipe-track" onScrollCapture={event => {
+        const el = event.target as HTMLElement;
+        if (el.classList.contains("calendar-scroll")) el.toggleAttribute("data-scrolled", el.scrollTop > 1);
+      }}>
+        <div ref={previousPageRef} className="week-page" aria-hidden="true">
           <CalendarGrid today={today} view={previousView} preset={preset} interactive={false} />
         </div>
-        <div ref={activePageRef} className="calendar-scroll week-page active-page">
+        <div ref={activePageRef} className="week-page active-page">
           <CalendarGrid
             today={today}
             view={view}
@@ -279,7 +326,7 @@ export const WeekCalendar = forwardRef<WeekCalendarHandle, WeekCalendarProps>(fu
             onShowOverlap={setOverlap}
           />
         </div>
-        <div ref={nextPageRef} className="calendar-scroll week-page" aria-hidden="true">
+        <div ref={nextPageRef} className="week-page" aria-hidden="true">
           <CalendarGrid today={today} view={nextView} preset={preset} interactive={false} />
         </div>
       </div>
@@ -333,40 +380,117 @@ interface CalendarGridProps {
 const CalendarGrid = memo(function CalendarGrid({ today, view, preset, selectedId, interactive, onSelect, onMove, onCreate, draft, onDraft, onShowOverlap }: CalendarGridProps) {
   const draftClickArmed = useRef(false);
   useEffect(() => { draftClickArmed.current = false; }, [draft]);
-  const groups = groupWeekCards(view);
+  const groups = useMemo(() => groupWeekCards(view), [view]);
   const rowCount = preset.periods.length;
 
   return (
-    <div
-      className={`calendar-grid ${interactive ? "" : "preview-grid"}`}
-      style={{ "--period-count": rowCount } as CSSProperties}
-    >
-      <div className="calendar-corner">
-        <span>节次</span>
-        <small>{preset.name}</small>
+    <>
+      <div className="calendar-grid calendar-dates">
+        <div className="calendar-corner">
+          <span>节次</span>
+          <small>{preset.name}</small>
+        </div>
+
+        {view.days.map(({ day, date }) => {
+          const isToday = sameLocalDate(today, date);
+          return (
+            <div
+              className={`day-heading ${isToday ? "today" : ""}`}
+              aria-current={isToday ? 'date' : undefined}
+              aria-label={`${dateLabel(date)} ${isToday ? '今天' : dayNames[day - 1]}`}
+              style={{ gridColumn: day + 1, gridRow: 1 }}
+              key={day}
+            >
+              <span className="day-name-long">{isToday ? '今天' : dayNames[day - 1]}</span>
+              <span className="day-name-short" aria-hidden="true">{isToday ? '今天' : shortDayNames[day - 1]}</span>
+              <strong>{date.getMonth() + 1}/{date.getDate()}</strong>
+            </div>
+          );
+        })}
       </div>
+      <div
+        className={`calendar-grid calendar-scroll ${interactive ? "" : "preview-grid"}`}
+        style={{ "--period-count": rowCount } as CSSProperties}
+      >
+        <CalendarSlots today={today} view={view} preset={preset} interactive={interactive} onDraft={onDraft} onMove={onMove} />
+        {groups.map((group) => {
+          const { meeting, inactive, beforeTeaching } = group.entries[0];
+          const multiple = group.entries.length > 1;
+          const span = group.endPeriod - group.startPeriod + 1;
+          const weekPattern = alternatingWeekLabel(meeting.weeks);
+          return (
+            <button
+              type="button"
+              draggable={interactive && !multiple && !meeting.occurrence}
+              aria-haspopup={multiple ? "dialog" : undefined}
+              aria-label={[
+                meeting.title,
+                meeting.location || "教室待定",
+                meeting.teacher,
+                `${dayNames[meeting.day - 1]}第 ${meeting.startPeriod} 至 ${meeting.endPeriod} 节`,
+                weekPattern,
+                inactive ? "非本周" : beforeTeaching ? "未开课" : "",
+                meeting.status === "cancelled" ? (meeting.occurrence?.kind === "move" ? "本次已调走" : "本次停课") : "",
+                meeting.status === "changed" ? (meeting.occurrence ? "仅本次调课" : "本地已修改") : "",
+                !meeting.occurrence && meeting.note,
+                multiple ? `此时段共 ${group.entries.length} 门课程` : "",
+              ].filter(Boolean).join("，")}
+              tabIndex={interactive ? 0 : -1}
+              data-single={span === 1}
+              className={`course-card color-${meeting.color} ${selectedId === meeting.id ? "selected" : ""} ${meeting.status === "changed" ? "changed" : ""} ${meeting.status === "cancelled" ? "occurrence-cancelled" : ""} ${inactive ? "not-this-week" : ""} ${beforeTeaching ? "before-teaching" : ""}`}
+              style={{
+                gridColumn: meeting.day + 1,
+                gridRow: `${group.startPeriod} / span ${span}`,
+              }}
+              key={meeting.id}
+              onClick={() => { if (!interactive) return; if (multiple) onShowOverlap?.(group); else onSelect?.(meeting); }}
+              onDragStart={(event) => {
+                if (!interactive || multiple || meeting.occurrence) { event.preventDefault(); return; }
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/course-id", meeting.id);
+              }}
+            >
+              {multiple && <span className="course-stack-count">共 {group.entries.length} 门 ›</span>}
+              <span className="course-title">{meeting.title}</span>
+              {multiple && (meeting.startPeriod !== group.startPeriod || meeting.endPeriod !== group.endPeriod) && <span className="course-stack-period">第{meeting.startPeriod}–{meeting.endPeriod}节</span>}
+              <span className="course-meta"><Icon name="location" />{meeting.location || "教室待定"}</span>
+              {span > 1 && <span className="course-teacher">{meeting.teacher}</span>}
+              {meeting.note && !meeting.occurrence && <span className="course-badge">{meeting.note}</span>}
+              {(weekPattern || inactive || beforeTeaching) && <span className="course-week-pattern">{[weekPattern, inactive ? "非本周" : beforeTeaching ? "未开课" : ""].filter(Boolean).join(" · ")}</span>}
+              {meeting.status === "cancelled" && <small className="occurrence-card-label">{meeting.occurrence?.kind === "move" ? "本次已调走" : "本次停课"}</small>}
+              {meeting.status === "changed" && <span className="change-dot" title={meeting.occurrence ? "仅本次调课" : "本地已修改"} />}
+            </button>
+          );
+        })}
+        {draft && interactive && <button
+          className="course-draft-slot"
+          style={{ gridColumn: draft.day + 1, gridRow: `${draft.startPeriod} / span ${draft.endPeriod - draft.startPeriod + 1}` }}
+          aria-label={`添加周${shortDayNames[draft.day - 1]}第${draft.startPeriod}至${draft.endPeriod}节课程`}
+          onPointerDown={() => { draftClickArmed.current = true; }}
+          onPointerCancel={() => { draftClickArmed.current = false; }}
+          onClick={(event) => {
+            // The release of the original long press may click the new overlay.
+            // Only a fresh tap or a keyboard activation confirms the time range.
+            if (!draftClickArmed.current && (event.detail !== 0 || (event.nativeEvent as PointerEvent).pointerType)) return;
+            draftClickArmed.current = false;
+            onCreate?.(draft.day, draft.startPeriod, draft.endPeriod);
+            onDraft?.(undefined);
+          }}
+        ><Icon name="plus" /><small>{draft.startPeriod}–{draft.endPeriod}节</small></button>}
+      </div>
+    </>
+  );
+});
 
-      {view.days.map(({ day, date }) => {
-        const isToday = sameLocalDate(today, date);
-        return (
-          <div
-            className={`day-heading ${isToday ? "today" : ""}`}
-            aria-current={isToday ? 'date' : undefined}
-            aria-label={`${dateLabel(date)} ${isToday ? '今天' : dayNames[day - 1]}`}
-            style={{ gridColumn: day + 1, gridRow: 1 }}
-            key={day}
-          >
-            <span className="day-name-long">{isToday ? '今天' : dayNames[day - 1]}</span>
-            <span className="day-name-short" aria-hidden="true">{isToday ? '今天' : shortDayNames[day - 1]}</span>
-            <strong>{date.getMonth() + 1}/{date.getDate()}</strong>
-          </div>
-        );
-      })}
-
+// Selecting a card or moving the draft arrows never changes the time slots.
+const CalendarSlots = memo(function CalendarSlots({ today, view, preset, interactive, onDraft, onMove }:
+  Pick<CalendarGridProps, "today" | "view" | "preset" | "interactive" | "onDraft" | "onMove">) {
+  return (
+    <>
       {preset.periods.map((period) => (
         <div
           className="period-label"
-          style={{ gridColumn: 1, gridRow: period.index + 1 }}
+          style={{ gridColumn: 1, gridRow: period.index }}
           key={period.index}
         >
           <strong>{period.index}</strong>
@@ -377,7 +501,7 @@ const CalendarGrid = memo(function CalendarGrid({ today, view, preset, selectedI
 
       {view.days.flatMap(({ day, date }) =>
         preset.periods.map((period) => {
-          const style = { gridColumn: day + 1, gridRow: period.index + 1 };
+          const style = { gridColumn: day + 1, gridRow: period.index };
           const isToday = sameLocalDate(today, date);
           if (!interactive) return <span className={`calendar-cell preview-cell ${isToday ? 'today-cell' : ''}`} style={style} key={`${day}-${period.index}`} />;
           return (
@@ -392,71 +516,7 @@ const CalendarGrid = memo(function CalendarGrid({ today, view, preset, selectedI
           );
         }),
       )}
-
-      {groups.map((group) => {
-        const { meeting, inactive, beforeTeaching } = group.entries[0];
-        const multiple = group.entries.length > 1;
-        const span = group.endPeriod - group.startPeriod + 1;
-        const weekPattern = alternatingWeekLabel(meeting.weeks);
-        return (
-          <button
-            type="button"
-            draggable={interactive && !multiple && !meeting.occurrence}
-            aria-haspopup={multiple ? "dialog" : undefined}
-            aria-label={[
-              meeting.title,
-              meeting.location || "教室待定",
-              meeting.teacher,
-              `${dayNames[meeting.day - 1]}第 ${meeting.startPeriod} 至 ${meeting.endPeriod} 节`,
-              weekPattern,
-              inactive ? "非本周" : beforeTeaching ? "未开课" : "",
-              meeting.status === "cancelled" ? (meeting.occurrence?.kind === "move" ? "本次已调走" : "本次停课") : "",
-              meeting.status === "changed" ? (meeting.occurrence ? "仅本次调课" : "本地已修改") : "",
-              !meeting.occurrence && meeting.note,
-              multiple ? `此时段共 ${group.entries.length} 门课程` : "",
-            ].filter(Boolean).join("，")}
-            tabIndex={interactive ? 0 : -1}
-            className={`course-card color-${meeting.color} ${selectedId === meeting.id ? "selected" : ""} ${meeting.status === "changed" ? "changed" : ""} ${meeting.status === "cancelled" ? "occurrence-cancelled" : ""} ${inactive ? "not-this-week" : ""} ${beforeTeaching ? "before-teaching" : ""}`}
-            style={{
-              gridColumn: meeting.day + 1,
-              gridRow: `${group.startPeriod + 1} / span ${span}`,
-            }}
-            key={meeting.id}
-            onClick={() => { if (!interactive) return; if (multiple) onShowOverlap?.(group); else onSelect?.(meeting); }}
-            onDragStart={(event) => {
-              if (!interactive || multiple || meeting.occurrence) { event.preventDefault(); return; }
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/course-id", meeting.id);
-            }}
-          >
-            {multiple && <span className="course-stack-count">共 {group.entries.length} 门 ›</span>}
-            <span className="course-title">{meeting.title}</span>
-            {multiple && (meeting.startPeriod !== group.startPeriod || meeting.endPeriod !== group.endPeriod) && <span className="course-stack-period">第{meeting.startPeriod}–{meeting.endPeriod}节</span>}
-            <span className="course-meta"><Icon name="location" />{meeting.location || "教室待定"}</span>
-            {span > 1 && <span className="course-teacher">{meeting.teacher}</span>}
-            {meeting.note && !meeting.occurrence && <span className="course-badge">{meeting.note}</span>}
-            {(weekPattern || inactive || beforeTeaching) && <span className="course-week-pattern">{[weekPattern, inactive ? "非本周" : beforeTeaching ? "未开课" : ""].filter(Boolean).join(" · ")}</span>}
-            {meeting.status === "cancelled" && <small className="occurrence-card-label">{meeting.occurrence?.kind === "move" ? "本次已调走" : "本次停课"}</small>}
-            {meeting.status === "changed" && <span className="change-dot" title={meeting.occurrence ? "仅本次调课" : "本地已修改"} />}
-          </button>
-        );
-      })}
-      {draft && interactive && <button
-        className="course-draft-slot"
-        style={{ gridColumn: draft.day + 1, gridRow: `${draft.startPeriod + 1} / span ${draft.endPeriod - draft.startPeriod + 1}` }}
-        aria-label={`添加周${shortDayNames[draft.day - 1]}第${draft.startPeriod}至${draft.endPeriod}节课程`}
-        onPointerDown={() => { draftClickArmed.current = true; }}
-        onPointerCancel={() => { draftClickArmed.current = false; }}
-        onClick={(event) => {
-          // The release of the original long press may click the new overlay.
-          // Only a fresh tap or a keyboard activation confirms the time range.
-          if (!draftClickArmed.current && (event.detail !== 0 || (event.nativeEvent as PointerEvent).pointerType)) return;
-          draftClickArmed.current = false;
-          onCreate?.(draft.day, draft.startPeriod, draft.endPeriod);
-          onDraft?.(undefined);
-        }}
-      ><Icon name="plus" /><small>{draft.startPeriod}–{draft.endPeriod}节</small></button>}
-    </div>
+    </>
   );
 });
 

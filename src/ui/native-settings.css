@@ -1,0 +1,194 @@
+/* Shared list geometry for the settings and tools sheets. The sheet supplies
+   the background blur, so scrolling rows do not need individual filters. */
+.native-options {
+  --option-pad: 18px;
+  --option-gap: 12px;
+  --option-separator: var(--native-hairline, var(--outline));
+  --option-fill: var(--native-panel, var(--content-fill));
+  --option-well: var(--native-well, var(--surface-soft));
+  --option-tint: var(--native-accent, var(--primary));
+  --option-ease: cubic-bezier(.2,.84,.24,1);
+  --option-mist: var(--mist, #dce5eb);
+  --option-glow: var(--sunlight, #a2caff4a);
+}
+:root[data-theme="dark"] .native-options {
+  --option-mist: var(--mist, #141a20);
+  --option-glow: var(--sunlight, #a2caff15);
+}
+:root[data-appearance="glass"] .material-dialog.native-options {
+  background: radial-gradient(circle 250px at 92% 85px, var(--option-glow), transparent),
+    linear-gradient(var(--option-mist), transparent 330px),
+    color-mix(in srgb, var(--canvas) 94%, transparent);
+}
+:root[data-appearance="solid"] .material-dialog.native-options { background: var(--canvas); }
+:root .native-options.material-dialog .dialog-header h2 {
+  margin: 0; font-size: 34px; line-height: 1.2; font-weight: 700; letter-spacing: 0;
+}
+:root .native-options.material-dialog .option-scroll {
+  display: flex; min-height: 0; flex-direction: column; gap: 20px; padding: 4px 16px 24px;
+  overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 14px; scrollbar-width: thin;
+}
+.option-scroll > * { flex: none; min-width: 0; }
+:root .native-options.material-dialog .dialog-footer { border: 0; }
+:root .native-options.material-dialog .dialog-footer .primary-button {
+  width: 100%; min-height: 50px; border-radius: 999px; font-size: 17px;
+  background: var(--native-action, var(--action, var(--primary)));
+  color: var(--native-on-action, var(--action-ink, var(--on-primary)));
+}
+.native-options .option-heading {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  margin: 0 var(--option-pad) 8px; font-size: 15px; line-height: 1.4; font-weight: 600; color: var(--muted);
+}
+.option-heading h3 { margin: 0; font: inherit; color: inherit; }
+.option-heading > span { font-weight: 400; font-size: 13px; font-variant-numeric: tabular-nums; }
+.native-options .option-note {
+  margin: 8px var(--option-pad) 0; color: var(--muted); font-size: 13px; line-height: 1.55;
+  overflow-wrap: anywhere; user-select: text;
+}
+.option-note:empty, .native-options .background-save-status:empty { display: none; }
+.option-note[role="status"] { color: var(--text); }
+.native-options .settings-privacy-caption { margin: 0; text-align: center; }
+:root .native-options :is(.option-panel, .tool-shortcut, .background-settings) {
+  overflow: hidden; border-radius: 26px; padding-block: 4px;
+  background: var(--option-fill); border: 1px solid var(--native-rim, var(--lens-edge)); box-shadow: var(--native-shadow, var(--lens-shadow));
+}
+:root[data-appearance="solid"] .native-options :is(.option-panel, .tool-shortcut, .background-settings) {
+  background: var(--surface); border-color: var(--outline); box-shadow: none;
+}
+:root .native-options .option-row {
+  display: flex; align-items: center; gap: var(--option-gap); position: relative;
+  min-width: 0; width: 100%; min-height: 54px; padding: 8px var(--option-pad);
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  color: var(--text); font-size: 17px; font-weight: 400; line-height: 1.35; text-align: left;
+}
+.option-panel > * + * { position: relative; }
+.option-panel > * + *::before {
+  content: ""; position: absolute; top: 0; right: 0; height: 1px; pointer-events: none;
+  left: var(--line-start, calc(var(--option-pad) + 30px + var(--option-gap))); background: var(--option-separator);
+}
+:root .native-options .option-icon { flex: none; width: 30px; height: 18px; color: var(--muted); }
+:root .native-options .option-chevron { flex: none; width: 15px; height: 15px; stroke-width: 2.4; color: var(--muted); opacity: .65; }
+.native-options .option-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.option-copy strong { font: inherit; }
+.option-copy small { color: var(--muted); font-size: 15px; line-height: 1.35; }
+:root .native-options .option-row:has(.option-copy small) { min-height: 66px; }
+:root .native-options .option-row:disabled { color: var(--muted); cursor: not-allowed; opacity: 1; }
+:root .native-options .option-row:disabled :is(.option-icon, .switch) { opacity: .55; }
+:root .native-options :is(button, select, summary):focus-visible {
+  outline: 2px solid var(--option-tint); outline-offset: -3px;
+}
+:root .native-options :is(button, summary):active:not(:disabled) { opacity: .7; }
+@media (hover: hover) {
+  :root .native-options :is(button.option-row, summary, .developer-update-source > button):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--muted) 7%, transparent);
+  }
+}
+
+/* Quick actions for the day, followed by two grouped lists. */
+.native-options .tool-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+:root .native-options .tool-shortcut {
+  position: relative; flex-direction: column; justify-content: center; min-height: 76px;
+  gap: 7px; padding: 10px 4px; border-radius: 24px; font-size: 13px; font-weight: 500;
+}
+:root .native-options .tool-shortcut > svg { width: 22px; height: 22px; color: var(--muted); }
+:root .native-options .tool-shortcut > b {
+  position: absolute; top: 6px; right: 8px; max-width: 45%; padding-inline: 3px;
+  color: var(--text); background: var(--option-well); font-size: 12px; line-height: 18px;
+  min-width: 18px; border-radius: 999px; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+:root .native-options .tool-shortcut:has(b) > svg,
+:root .native-options [data-pending="true"] .option-icon { color: var(--option-tint); }
+.native-options [data-pending="true"] strong { font-weight: 600; }
+
+/* Contacts and preferences don't have an icon column. */
+.native-options :is(.developer-contact, .appearance-settings, .reminder-time) { --line-start: var(--option-pad); }
+:root .native-options .contact-copy { gap: 8px; font-size: 15px; }
+.contact-copy strong { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; user-select: text; }
+.contact-copy span:first-child { min-width: 2em; color: var(--muted); }
+.contact-copy span[aria-hidden], .developer-update-source button:last-child { color: var(--muted); font-size: 14px; }
+:root .native-options .option-row.developer-update-source { padding: 0; gap: 0; min-height: 54px; }
+.developer-update-source button {
+  display: flex; align-items: center; min-height: 54px; text-align: left;
+  background: transparent; color: var(--text); padding: 0 var(--option-pad);
+}
+.developer-update-source button:first-child { flex: 1; min-width: 0; gap: 8px; }
+.developer-update-source .option-copy { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 15px; }
+.developer-update-source svg { width: 16px; height: 16px; flex: none; color: var(--muted); transform: rotate(-45deg); }
+#official-updates { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.native-options .appearance-settings { padding: 0; border: 0; border-radius: 0; background: transparent; }
+:root .native-options .appearance-row { padding-block: 6px; flex-wrap: wrap; gap: 4px 10px; }
+.appearance-row > span { flex: 1 0 auto; }
+.appearance-track {
+  position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1 1 196px; max-width: 285px; padding: 2px; border-radius: 999px; background: var(--option-well);
+}
+.appearance-track::before {
+  content: ""; position: absolute; inset: 3px auto 3px 3px; width: calc(50% - 3px);
+  background: var(--surface); border-radius: inherit; box-shadow: 0 1px 3px #00000014;
+}
+:root[data-theme="dark"] .appearance-track::before { background: var(--surface-high); }
+.appearance-track[data-second="true"]::before { transform: translateX(100%); }
+:root .native-options .appearance-track button {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 5px;
+  color: var(--text); background: transparent; border-radius: inherit; padding: 4px 3px;
+  min-height: 44px; font-size: 13px; font-weight: 500; white-space: normal;
+}
+.appearance-track button > svg { width: 16px; height: 16px; }
+:root .native-options .appearance-track button[aria-pressed="true"] { font-weight: 600; }
+.appearance-track [aria-pressed="true"] svg { color: var(--option-tint); }
+:root .native-options .reminder-time { justify-content: space-between; flex-wrap: wrap; gap: 4px; padding-block: 6px; }
+:root .native-options.material-dialog .option-panel .option-row.reminder-time select {
+  width: auto; min-height: 44px; padding: 0; background: transparent; color: var(--muted);
+  text-align: right; border: none; box-shadow: none; font-size: 15px; font-variant-numeric: tabular-nums;
+}
+:root .native-options .switch { border: none; border-radius: 999px; background: var(--outline-strong); }
+:root .native-options .switch.active { background: var(--option-tint); }
+:root .native-options .switch::after { top: 3px; left: 3px; width: 22px; height: 22px; background: white; }
+:root .native-options .switch.active::after { transform: translateX(20px); }
+.native-options .settings-diagnostics summary { list-style: none; cursor: pointer; }
+.native-options .settings-diagnostics summary::-webkit-details-marker { display: none; }
+.native-options details[open] .option-chevron { transform: rotate(90deg); }
+:root .native-options .settings-diagnostics .widget-status-panel { background: none; border: 0; margin: 0; padding: 10px var(--option-pad) 16px; }
+:root .native-options .widget-status-actions button { padding-inline: 8px; background: var(--option-well); color: var(--text); border-radius: 999px; }
+:root .native-options .background-settings { padding: var(--option-pad); }
+.native-options .background-settings .background-preview { border-radius: 24px; }
+.native-options .background-preview[data-custom="false"] {
+  background: radial-gradient(circle at 83% 22%, var(--option-glow), transparent 62%),
+    linear-gradient(165deg, var(--option-mist), var(--canvas));
+}
+.native-options .background-preview[data-custom="false"] .background-preview-demo { color: var(--text); text-shadow: none; }
+.native-options .background-preview[data-custom="false"] .background-preview-demo > div { border-radius: 999px; background: var(--option-fill); border-color: var(--lens-edge); }
+.native-options .background-preview[data-custom="false"] .background-preview-demo i { background: var(--option-well); border: none; }
+.native-options .background-preview[data-custom="false"] .background-preview-demo i:first-child { background: var(--option-tint); }
+.native-options .background-settings :is(.background-segmented, button) { border-radius: 999px; min-height: 44px; }
+.native-options .background-actions .secondary-button { flex: 1 1 auto; color: var(--text); background: var(--option-well); }
+:root .native-options.material-dialog .background-controls .background-range input[type="range"] { min-height: 44px; }
+.native-options .background-settings :is(.background-range small,.background-help,.background-save-status,.background-local-badge) { font-size: 13px; }
+.native-options .background-format-help summary { min-height: 44px; line-height: 44px; color: var(--muted); cursor: pointer; }
+.native-options .background-reset-confirm > div { flex-wrap: wrap; }
+
+@media (max-width: 375px) {
+  .native-options { --option-pad: 12px; --option-gap: 7px; }
+  :root .native-options.material-dialog .option-scroll { padding-inline: 12px; }
+  :root .native-options .contact-copy { gap: 5px; font-size: 13px; }
+  .native-options .tool-shortcuts { gap: 8px; }
+  .native-options .background-option-row { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .native-options .option-scroll > section, .native-options .tool-shortcuts,
+  .native-options details[open] .widget-status-panel, .native-options .option-note[role="status"] {
+    animation: option-rise 300ms var(--option-ease);
+  }
+  .native-options .appearance-track::before, .native-options .option-chevron { transition: transform 250ms var(--option-ease); }
+  .native-options summary:active { transform: scale(.97); }
+}
+@keyframes option-rise {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@media (forced-colors: active) {
+  :root[data-appearance] .material-dialog.native-options { background: Canvas; }
+  :root .native-options :is(.option-panel,.tool-shortcut,.background-settings,.switch) { border: 1px solid CanvasText; box-shadow: none; }
+  .native-options .appearance-track button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .native-options .switch::after { forced-color-adjust: none; background: ButtonText; }
+}

@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LocalAccountProfile } from "../domain/account";
 import { alignImportedWeeks, inferStudentGrade, suggestAcademicCalendar } from "../domain/academicCalendar";
 import type { CourseMeeting, ScheduleSnapshot, StudentGrade } from "../domain/schedule";
@@ -16,10 +16,6 @@ import { Icon } from "../ui/Icon";
 import { DialogSurface } from "../ui/DialogSurface";
 import { MotionRegion } from "../ui/Motion";
 import "./import-connection.css";
-
-export interface ImportWizardHandle {
-  goBack: () => void;
-}
 
 interface ImportWizardProps {
   activeAccountId?: string;
@@ -41,7 +37,7 @@ type LoginState = "idle" | "saving" | "opening" | "checking" | "connected";
 
 const initialSchool = schoolCatalog.find((item) => item.id === "zf-generic") ?? schoolCatalog[schoolCatalog.length - 1];
 
-export const ImportWizard = forwardRef<ImportWizardHandle, ImportWizardProps>(function ImportWizard({ activeAccountId, initialTerm, onImported, onRestore, onStartCalendarImport, onStartManual, onClose }, ref) {
+export function ImportWizard({ activeAccountId, initialTerm, onImported, onRestore, onStartCalendarImport, onStartManual, onClose }: ImportWizardProps) {
   const [step, setStep] = useState(1);
   const [schoolUrl, setSchoolUrl] = useState("");
   const [urlError, setUrlError] = useState<string>();
@@ -120,7 +116,6 @@ export const ImportWizard = forwardRef<ImportWizardHandle, ImportWizardProps>(fu
     else onClose();
   }, [onClose, step]);
 
-  useImperativeHandle(ref, () => ({ goBack }), [goBack]);
 
   const applyCalendarSuggestion = (nextYear: number, nextSemester: 1 | 2, nextGrade: StudentGrade, schoolId = school.id) => {
     const suggestion = suggestAcademicCalendar({ schoolId, academicYear: nextYear, semester: nextSemester, studentGrade: nextGrade });
@@ -529,4 +524,4 @@ export const ImportWizard = forwardRef<ImportWizardHandle, ImportWizardProps>(fu
         </footer>
     </DialogSurface>
   );
-});
+}

@@ -1,0 +1,91 @@
+.focus-hint { display:none; }
+@media screen and (max-width:760px) {
+  /* The browser still owns vertical scrolling towards later periods. Once the
+     grid is away from the top, both directions are entirely native. */
+  .app-shell[data-expanded="false"] .calendar-panel[data-empty="false"] .active-page .calendar-scroll:not([data-scrolled]),
+  .app-shell[data-expanded="false"] .calendar-panel[data-empty="false"] .active-page .calendar-dates,
+  .app-shell[data-expanded="false"] .schedule-view-stage :is(.hero-fold,.calendar-toolbar) {
+    touch-action:pan-down pinch-zoom;
+  }
+  .schedule-view-stage .workspace { position:relative; }
+  .schedule-view-stage .calendar-panel { transform-origin:50% 0; }
+  .schedule-view-stage[data-pulling] .calendar-panel { will-change:transform; }
+  .focus-hint {
+    pointer-events:none; position:absolute; top:-16px; left:50%; display:grid; place-items:center;
+    height:34px; padding:0 15px 0 39px; border-radius:24px; z-index:2; opacity:0;
+    white-space:nowrap; color:var(--muted); background:var(--native-panel);
+    border:1px solid var(--native-rim); box-shadow:var(--native-shadow);
+    transform:translate(-50%,0); font-size:13px; line-height:1; font-weight:550;
+    transition:background-color .16s, color .16s;
+  }
+  .focus-hint > :is(span,strong) { grid-area:1/1; transition:opacity .14s,transform .24s var(--motion-spring); }
+  .focus-hint strong, [data-pulling="ready"] .focus-hint span { opacity:0; transform:translateY(5px) scale(.96); }
+  [data-pulling="ready"] .focus-hint strong { opacity:1; transform:none; }
+  [data-pulling="ready"] .focus-hint {
+    background:linear-gradient(145deg,#ffffff60,transparent 66%),var(--native-action); color:var(--native-on-action);
+    box-shadow:inset 0 1px 2px #fff9,0 4px 18px color-mix(in srgb,var(--native-action) 48%,transparent);
+  }
+  .focus-bead {
+    position:absolute; left:3px; top:2px; display:grid; place-items:center; width:28px; height:28px; border-radius:50%;
+    background:radial-gradient(circle at 32% 16%,white 2%,#fff6 14%,transparent 56%),var(--native-action);
+    color:var(--native-on-action); box-shadow:inset 0 -2px 4px #0001,0 2px 6px #0001;
+  }
+  .focus-bead svg { width:16px; height:16px; }
+  [data-pulling="ready"] .focus-bead { background:var(--native-on-action); color:var(--native-action); }
+  @media (prefers-reduced-motion:no-preference) {
+    .focus-bead {
+      transform:translateY(calc(10px * var(--tension,0))) scaleX(calc(1 - .14 * var(--tension,0))) scaleY(calc(1 + .52 * var(--tension,0)));
+      transform-origin:top;
+    }
+    [data-pulling="ready"] .focus-bead { transform:none; animation:bead-snap .46s both; }
+    .focus-hint::after {
+      content:""; position:absolute; width:5px; height:5px; border-radius:50%; top:38px; left:15px;
+      opacity:0; background:var(--native-action);
+    }
+    [data-pulling="ready"] .focus-hint::after { animation:bead-follow .34s ease-out; }
+    @keyframes bead-snap {
+      0% { transform:translateY(8px) scale(.86,1.44); }
+      40% { transform:translateY(-3px) scale(1.19,.84); }
+      64% { transform:translateY(1px) scale(.95,1.08); }
+      100% { transform:none; }
+    }
+    @keyframes bead-follow {
+      0% { opacity:.9; transform:translateY(1px) scale(.7); }
+      55% { opacity:1; transform:translateY(-4px) scale(1.4); }
+      100% { opacity:0; transform:translateY(-17px); }
+    }
+  }
+
+  /* A focused timetable keeps week controls and the exit button in reach. */
+  :root[data-theme] .app-shell[data-expanded="true"] {
+    padding-top:max(2px,env(safe-area-inset-top)); padding-bottom:env(safe-area-inset-bottom);
+  }
+  :root .app-shell .hero-fold { transition:none; }
+  :root[data-theme] .app-shell[data-expanded="true"] .topbar,
+  :root .app-shell[data-expanded="true"] .release-available-banner { display:none; }
+  :root[data-theme] .app-shell .sidebar {
+    transition:translate .28s var(--motion-out),opacity .2s,visibility 0s;
+  }
+  :root[data-theme] .app-shell[data-expanded="true"] .sidebar {
+    visibility:hidden; pointer-events:none; opacity:0; translate:0 140%;
+    transition:translate .25s var(--motion-out),opacity .16s,visibility 0s .25s;
+  }
+  :root[data-theme] .app-shell[data-expanded="true"] .schedule-view-stage .workspace { padding:0; }
+  :root[data-theme] .app-shell[data-expanded="true"] .calendar-panel { border:0; border-radius:0; box-shadow:none; }
+  :root .app-shell[data-expanded="true"] .calendar-panel .calendar-glass-view .calendar-scroll {
+    padding-bottom:4px;
+    grid-template-rows:repeat(var(--period-count),minmax(62px,1fr));
+  }
+  :root .app-shell[data-expanded="true"] .calendar-panel .calendar-grid .course-week-pattern {
+    position:static; align-self:flex-end; flex-shrink:0; margin-top:auto;
+  }
+  :root[data-theme] .app-shell[data-expanded="true"] .calendar-expand {
+    display:grid; width:40px; height:40px; min-height:40px; border-radius:50%; background:var(--native-well);
+  }
+  :root[data-theme] .app-shell .calendar-toolbar .calendar-expand { display:grid; }
+  @media (prefers-reduced-motion:reduce) {
+    :root[data-theme] .app-shell .sidebar, :root[data-theme] .app-shell[data-expanded] .sidebar,
+    .focus-hint, .focus-hint > * { transition:none; }
+    .focus-hint { top:4px; }
+  }
+}

@@ -1,9 +1,4 @@
-.student-life-launches { display: flex; gap: 8px; margin: 0 32px 12px; flex-wrap: wrap; }
 .release-available-banner { margin: 0 16px 10px; align-self: flex-start; }
-:root .student-life-launches button { position: relative; flex: 1; min-width: 0; gap: 6px; font-size: 12px; padding-inline: 10px; white-space: nowrap; }
-:root .student-life-launches button svg { flex-shrink: 0; }
-.student-life-launches b { position: absolute; right: 3px; top: -4px; min-width: 18px; padding: 1px 5px; border-radius: 20px; background: var(--primary); color: var(--on-primary); font-size: 10px; }
-:root .student-life-launches .manual-schedule-update { color: var(--primary); font-weight: 650; }
 .manual-schedule-update[aria-busy=true] svg { animation: spin 1s linear infinite; }
 @media(prefers-reduced-motion:reduce) { .manual-schedule-update[aria-busy=true] svg { animation: none; } }
 .student-life-dialog { width: min(620px,calc(100vw - 24px)); }
@@ -37,17 +32,8 @@
 .due-assignments small { font-size: 11px; overflow-wrap: anywhere; }
 .due-assignments svg { width: 20px; flex-shrink: 0; }
 @media(max-width:760px) {
-  .student-life-launches { margin: 0 12px 10px; gap: 6px; }
-  :root .student-life-launches button { min-height: 44px; font-size: 11px; padding-inline: 7px; }
-  :root .student-life-launches button svg { width: 16px; height: 16px; }
   .student-life-body { padding: 16px 18px; }
   .student-life-dialog .dialog-footer { flex-wrap: wrap; gap: 8px; }
   .student-life-dialog .dialog-footer > span { font-size: 10px; }
 }
-@media(max-width:350px) {
-  :root .student-life-launches button { font-size: 10px; gap: 4px; padding-inline: 5px; }
-  :root .student-life-launches button svg { width: 14px; height: 14px; }
-  .student-life-launches b { min-width: 16px; padding-inline: 3px; }
-}
 :root[data-appearance=solid] :is(.assignment-card,.departure-card) { background: var(--surface); }
-@media print { .student-life-launches { display: none; } }

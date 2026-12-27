@@ -1,0 +1,5 @@
+.update-progress-panel, .update-permission { display:grid; gap:9px; padding:14px; border:1px solid var(--outline); border-radius:18px; background:var(--surface-soft); }
+.update-progress-panel strong { font-size:14px; }
+.update-progress-panel progress { width:100%; height:8px; accent-color:var(--primary); }
+.update-progress-panel small, .update-permission p { color:var(--muted); font-size:12px; line-height:1.5; margin:0; }
+.update-progress-panel button, .update-permission button { justify-self:start; }

@@ -82,10 +82,6 @@ impl<R: Runtime> AndroidSchoolLogin<R> {
         self.0.run_mobile_plugin("refresh", request).map_err(|error| error.to_string())
     }
 
-    pub(crate) fn cancel_refresh(&self) -> Result<(), String> {
-        self.0.run_mobile_plugin::<()>("cancelRefresh", ()).map_err(|error| error.to_string())
-    }
-
     pub(crate) fn open(&self, request: OpenRequest<'_>) -> Result<(), String> {
         self.0
             .run_mobile_plugin::<()>("open", request)

@@ -1,5 +1,11 @@
 # 课织（Kezhi）
 
+**Android 2.1.2** 修复滚动时日期栏变白的问题，优化翻周、下拉全屏和课程详情抽屉。支持课程倒计时、课表分享卡片和应用内下载更新。
+
+[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.1.2/Kezhi-2.1.2-arm64.apk) · [更新说明](docs/RELEASE_2.1.2.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.1.2/SHA256SUMS.txt)
+
+历史安装包包括 [2.1.1](https://github.com/flame-ray/kezhi/releases/tag/v2.1.1) · [2.1.0](https://github.com/flame-ray/kezhi/releases/tag/v2.1.0) · [2.0.4](https://github.com/flame-ray/kezhi/releases/tag/v2.0.4) · [2.0.3](https://github.com/flame-ray/kezhi/releases/tag/v2.0.3) · [2.0.2](https://github.com/flame-ray/kezhi/releases/tag/v2.0.2) · [2.0.1](https://github.com/flame-ray/kezhi/releases/tag/v2.0.1)。这些版本保留原始签名 APK 和校验文件，未保存各自的完整源码快照。
+
 **2.0.0**：极简界面重做，底部仅保留课表、今天、成绩、设置；导入、作业、考试、多人课表等集中在右上角“课表工具”。选课入口及自动选课运行已关闭。自定义背景在玻璃和实色模式中均可透出，并可调节界面透光程度。冬夏作息、课程删除和其他本地修改增加即时恢复副本与数据库版本校验。课表自动检查每天最多一次，关闭重开不再重复；手动刷新随时可用。详见 [2.0.0 更新说明](docs/RELEASE_2.0.0.md)，下载 [v2.0.0 Release](https://github.com/flame-ray/kezhi/releases/tag/v2.0.0)。
 
 Android **1.5.0**：首页新增“一键更新课表”，支持已适配学校的前台自动检查；Android 会话失效时可使用本机加密保存的账号密码重新登录，课表差异由用户确认。整合多人课表与共同空闲时间、出门上课、作业与截止提醒、课表变更记录，以及玻璃界面和本地图片／循环视频背景。详见 [1.5.0 更新说明](docs/RELEASE_1.5.0.md)，安装包入口为 [v1.5.0 Release](https://github.com/flame-ray/kezhi/releases/tag/v1.5.0)。

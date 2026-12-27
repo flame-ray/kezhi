@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 import { buttonReleaseKeyframes, reducedMotion, useExiting } from "./Motion";
+import "./press-glow.css";
 
 // The timetable and gesture handles own their pointer lifecycle. Never decorate
 // these controls with delegated presses or synthesize a click after cancellation.
@@ -10,8 +11,12 @@ export const feedbackExclusions = ".course-card,.agenda-course,.calendar-cell,.c
 /** A bounded, compositor-only state layer. It never updates the React tree. */
 export function InteractionFeedback() {
   useEffect(() => {
-    interface Ripple { node: HTMLSpanElement; animation: Animation }
-    interface Press { button: HTMLElement; ripple: Ripple; x: number; y: number; large: boolean }
+    interface Ripple { node: HTMLSpanElement; light: HTMLSpanElement; animation: Animation }
+    interface Press { button: HTMLElement; ripple: Ripple; x: number; y: number; large: boolean; rect: DOMRect }
+    const pointLight = (light: HTMLElement, rect: DOMRect, event: PointerEvent) => {
+      light.style.setProperty("--light-x", (event.clientX - rect.left) + "px");
+      light.style.setProperty("--light-y", (event.clientY - rect.top) + "px");
+    };
     const active = new Map<number, Press>();
     const springs = new Map<HTMLElement, Animation>();
     const ripples = new Set<Ripple>();
@@ -30,6 +35,7 @@ export function InteractionFeedback() {
       ripple.animation.oncancel = null;
       ripple.animation.cancel();
       ripple.node.remove();
+      ripple.light.remove();
       if (button && !button.querySelector(".touch-ripple")) delete button.dataset.feedbackContaining;
     };
     const animateButton = (button: HTMLElement, frames: Keyframe[], duration: number, hold = false) => {
@@ -51,15 +57,18 @@ export function InteractionFeedback() {
       active.delete(id);
       const { button, ripple } = entry;
       const scale = pose(button);
+      const spread = !cancelled && ripple.node.isConnected ? getComputedStyle(ripple.node).transform : "";
       springs.get(button)?.cancel();
       if (button.isConnected && !reducedMotion()) {
-        animateButton(button, cancelled ? [
+        const frames = cancelled ? [
           { transform: `scale(${scale.x},${scale.y})` }, { transform: "scale(1,1)" },
-        ] : buttonReleaseKeyframes(scale.x, scale.y, entry.large), cancelled ? 120 : 470);
+        ] : buttonReleaseKeyframes(scale.x, scale.y, entry.large);
+        animateButton(button, frames, cancelled ? 120 : 410);
       }
       if (cancelled || reducedMotion() || !ripple.node.isConnected) { removeRipple(ripple); return; }
       // Freeze the visible spread before replacing it with a short fade.
-      ripple.node.style.transform = getComputedStyle(ripple.node).transform;
+      ripple.node.style.transform = spread;
+      ripple.light.classList.add("leaving");
       ripple.animation.cancel();
       ripple.animation = ripple.node.animate([{ opacity: .08 }, { opacity: 0 }], { duration: 170 });
       ripple.animation.onfinish = () => removeRipple(ripple);
@@ -71,28 +80,38 @@ export function InteractionFeedback() {
       if (!button || !button.animate || button.matches(`${feedbackExclusions},:disabled,[aria-disabled=true]`) || button.closest("[inert]")) return;
       finish(event.pointerId, true);
       const rect = button.getBoundingClientRect();
+      const staticPosition = getComputedStyle(button).position === "static";
       const large = rect.width > 240 || rect.height > 96;
       const scale = pose(button);
       animateButton(button, [
         { transform: `scale(${scale.x},${scale.y})`, easing: "cubic-bezier(.2,.8,.2,1)" },
-        { transform: large ? "scale(.98,.98)" : "scale(.92,.94)" },
-      ], 150, true);
+        { transform: large ? "scale(.985)" : "scale(.97)" },
+      ], 110, true);
       const size = Math.hypot(rect.width, rect.height) * 2;
       const dot = document.createElement("span");
       dot.className = "touch-ripple";
       dot.setAttribute("aria-hidden", "true");
       Object.assign(dot.style, { width: `${size}px`, height: `${size}px`, left: `${event.clientX - rect.left - size / 2}px`, top: `${event.clientY - rect.top - size / 2}px` });
-      if (getComputedStyle(button).position === "static") button.dataset.feedbackContaining = "true";
-      button.append(dot);
+      if (staticPosition) button.dataset.feedbackContaining = "true";
+      const light = document.createElement("span");
+      light.className = "touch-light";
+      light.setAttribute("aria-hidden", "true");
+      pointLight(light, rect, event);
+      button.append(dot, light);
       const animation = dot.animate([{ transform: "scale(.08)", opacity: .08 }, { transform: "scale(1)", opacity: .08 }], { duration: 420, easing: "cubic-bezier(0.2,0,0,1)", fill: "forwards" });
-      const ripple = { node: dot, animation };
+      const ripple = { node: dot, light, animation };
       ripples.add(ripple);
-      active.set(event.pointerId, { button, ripple, x: event.clientX, y: event.clientY, large });
+      active.set(event.pointerId, { button, ripple, x: event.clientX, y: event.clientY, large, rect });
     };
     const release = (event: PointerEvent) => finish(event.pointerId, event.type === "pointercancel");
     const move = (event: PointerEvent) => {
       const entry = active.get(event.pointerId);
-      if (entry && Math.hypot(event.clientX - entry.x, event.clientY - entry.y) > 10) finish(event.pointerId, true);
+      if (!entry) return;
+      const { rect } = entry;
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom ||
+          (event.pointerType === "touch" && Math.hypot(event.clientX - entry.x, event.clientY - entry.y) > 10)) {
+        finish(event.pointerId, true);
+      } else pointLight(entry.ripple.light, rect, event);
     };
     const clear = () => {
       active.clear();
@@ -124,7 +143,14 @@ export function InteractionFeedback() {
   return null;
 }
 
-export function Snackbar({ message, onClose }: { message: string; onClose: () => void }) {
+export function Snackbar({ message, onClose, onUndo }: { message: string; onClose: () => void; onUndo?: () => void }) {
   const exiting = useExiting();
-  return createPortal(<div className="toast material-snackbar" data-phase={exiting ? "exit" : "enter"} role="status"><span>{message}</span><button aria-label="关闭提示" onClick={onClose}><Icon name="close" /></button></div>, document.body);
+  return createPortal(
+    <div className="toast material-snackbar" data-phase={exiting ? "exit" : "enter"} role="status">
+      <span>{message}</span>
+      {onUndo && <button className="snackbar-action" aria-label="撤销删除" disabled={exiting} onClick={onUndo}>撤销</button>}
+      <button aria-label="关闭提示" disabled={exiting} onClick={onClose}><Icon name="close" /></button>
+    </div>,
+    document.body,
+  );
 }

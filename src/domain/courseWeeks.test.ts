@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectCourseWeekRule, parseWeekExpression, resolveCourseWeeks } from "./courseWeeks";
+import { detectCourseWeekRule, formatCourseWeeks, formatCourseWeekExpression, parseWeekExpression, resolveCourseWeeks } from "./courseWeeks";
 
 describe("course weeks", () => {
   it("parses mixed custom week expressions", () => {
@@ -22,5 +22,15 @@ describe("course weeks", () => {
     expect(detectCourseWeekRule([1, 3, 5])).toBe("odd");
     expect(detectCourseWeekRule([2, 4, 6])).toBe("even");
     expect(detectCourseWeekRule([1, 2, 4])).toBe("custom");
+  });
+
+  it("preserves missing weeks when editing or exporting an irregular course", () => {
+    for (const weeks of [[1, 5], [2, 4, 8], [1, 2, 5], [1, 3, 5], [7]]) {
+      const rule = detectCourseWeekRule(weeks);
+      expect(resolveCourseWeeks(rule, weeks[0], weeks.at(-1)!, formatCourseWeekExpression(weeks))).toEqual(weeks);
+    }
+    expect(formatCourseWeeks([5, 1])).toBe("第 1、5 周");
+    expect(formatCourseWeeks([2, 4, 6])).toBe("2–6周 · 双周");
+    expect(formatCourseWeeks([7])).toBe("第 7 周");
   });
 });

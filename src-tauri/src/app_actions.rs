@@ -5,6 +5,42 @@ use tauri::{plugin::{Builder, PluginHandle, TauriPlugin}, Manager, Runtime};
 struct AppActions<R: Runtime>(PluginHandle<R>);
 
 #[tauri::command]
+pub(crate) async fn start_app_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin::<()>("startAppUpdate", ()).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Err("应用内更新目前仅支持 Android".into()) }
+}
+#[tauri::command]
+pub(crate) async fn read_app_update(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin("readAppUpdate", ()).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Err("应用内更新目前仅支持 Android".into()) }
+}
+#[tauri::command]
+pub(crate) async fn cancel_app_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin::<()>("cancelAppUpdate", ()).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Err("应用内更新目前仅支持 Android".into()) }
+}
+#[tauri::command]
+pub(crate) async fn install_app_update(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin("installAppUpdate", ()).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Err("应用内更新目前仅支持 Android".into()) }
+}
+#[tauri::command]
+pub(crate) async fn open_update_install_settings(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin::<()>("openUpdateInstallSettings", ()).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = app; Err("应用内更新目前仅支持 Android".into()) }
+}
+
+#[tauri::command]
 pub(crate) async fn read_course_widget_status(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "android")]
     { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin("readCourseWidgetStatus", ()).map_err(|error| error.to_string())).await.map_err(|error| error.to_string())? }
@@ -52,6 +88,15 @@ pub(crate) async fn save_exam_calendar(app: tauri::AppHandle, content: String) -
     { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin("saveExamCalendar", serde_json::json!({"content":content})).map_err(|error| error.to_string())).await.map_err(|error| error.to_string())? }
     #[cfg(not(target_os = "android"))]
     { let _ = app; Err("请使用文件下载导出日历".into()) }
+}
+
+#[tauri::command]
+pub(crate) async fn export_share_card(app: tauri::AppHandle, content: String, share: bool) -> Result<serde_json::Value, String> {
+    if content.len() > 16 * 1024 * 1024 || !content.starts_with("iVBORw0KGgo") { return Err("图片格式或大小无效".into()); }
+    #[cfg(target_os = "android")]
+    { tauri::async_runtime::spawn_blocking(move || app.state::<AppActions<tauri::Wry>>().0.run_mobile_plugin("exportShareCard", serde_json::json!({"content":content,"share":share})).map_err(|error| error.to_string())).await.map_err(|error| error.to_string())? }
+    #[cfg(not(target_os = "android"))]
+    { let _ = (app, content, share); Err("请使用浏览器下载图片".into()) }
 }
 
 #[cfg(target_os = "android")]

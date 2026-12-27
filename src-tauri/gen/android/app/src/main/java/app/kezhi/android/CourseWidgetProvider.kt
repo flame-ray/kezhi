@@ -7,8 +7,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.net.Uri
+import android.util.SizeF
 import java.util.concurrent.Executors
 
 class CourseWidgetProvider : AppWidgetProvider() {
@@ -16,7 +18,7 @@ class CourseWidgetProvider : AppWidgetProvider() {
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
     // Capture the delivered size: re-reading manager options on the async worker
     // can return a stale cached bundle on vendor launchers.
-    val snapshot = Bundle(manager.getAppWidgetOptions(id)).apply { putAll(options) }
+    val snapshot = resizeSnapshot(manager.getAppWidgetOptions(id), options)
     dispatch(context) { refresh(it, id, snapshot) }
   }
   override fun onDisabled(context: Context) { alarm(context).cancel(refreshIntent(context)) }
@@ -34,7 +36,8 @@ class CourseWidgetProvider : AppWidgetProvider() {
       }
       ACTION_PAGE -> dispatch(context) { refresh(it) } // Migrate clicks from an old paged widget.
       ACTION_REFRESH, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
-      Intent.ACTION_DATE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED -> dispatch(context) { refresh(it) }
+      Intent.ACTION_DATE_CHANGED, Intent.ACTION_LOCALE_CHANGED, Intent.ACTION_USER_UNLOCKED,
+      Intent.ACTION_MY_PACKAGE_REPLACED -> dispatch(context) { refresh(it) }
       else -> super.onReceive(context, intent)
     }
   }
@@ -57,7 +60,43 @@ class CourseWidgetProvider : AppWidgetProvider() {
     private fun refreshIntent(context: Context) = PendingIntent.getBroadcast(context, 4201,
       Intent(context, CourseWidgetProvider::class.java).setAction(ACTION_REFRESH),
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private val legacyDimensions = listOf(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,
+      AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,
+      AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+
+    @Suppress("DEPRECATION")
+    private fun exactSizes(options: Bundle): List<SizeF> {
+      if (Build.VERSION.SDK_INT < 31) return emptyList()
+      return options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+        .orEmpty().filterIsInstance<SizeF>().filter { it.width > 0f && it.height > 0f }
+    }
+
+    internal fun resizeSnapshot(cached: Bundle, delivered: Bundle): Bundle = Bundle(cached).apply {
+      // Some launchers switch between exact sizes and partial legacy bounds.
+      // Preserve dimensions omitted by the callback using the last real sizes.
+      if (Build.VERSION.SDK_INT >= 31 && legacyDimensions.any(delivered::containsKey)) {
+        val previous = exactSizes(cached)
+        if (previous.isNotEmpty()) {
+          putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, previous.minOf { it.width }.toInt())
+          putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, previous.maxOf { it.width }.toInt())
+          putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, previous.minOf { it.height }.toInt())
+          putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, previous.maxOf { it.height }.toInt())
+        }
+        remove(AppWidgetManager.OPTION_APPWIDGET_SIZES)
+      }
+      putAll(delivered)
+    }
+
     internal fun sizes(options: Bundle): Pair<Pair<Float, Float>, Pair<Float, Float>> {
+      val exact = exactSizes(options)
+      if (exact.isNotEmpty()) {
+        // The host does not label orientations or promise an order. Keep actual
+        // width/height pairs and use the taller proportion for portrait.
+        val byShape = compareBy<SizeF> { it.width / it.height }.thenBy { it.width }
+        val portrait = exact.minWith(byShape)
+        val landscape = exact.maxWith(byShape)
+        return (portrait.width to portrait.height) to (landscape.width to landscape.height)
+      }
       val minW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 240).coerceAtLeast(48).toFloat()
       val maxW = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW.toInt()).coerceAtLeast(48).toFloat()
       val minH = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 220).coerceAtLeast(48).toFloat()

@@ -4,11 +4,22 @@ export type CourseWeekRule = "continuous" | "odd" | "even" | "custom";
 
 export function detectCourseWeekRule(weeks: number[]): CourseWeekRule {
   const normalized = normalizeWeeks(weeks);
-  if (normalized.length === 0) return "continuous";
-  if (normalized.every((week) => week % 2 === 1)) return "odd";
-  if (normalized.every((week) => week % 2 === 0)) return "even";
-  if (normalized.every((week, index) => index === 0 || week === normalized[index - 1] + 1)) return "continuous";
+  if (normalized.length < 2) return "continuous";
+  const step = normalized[1] - normalized[0];
+  if (!normalized.every((week, index) => week === normalized[0] + step * index)) return "custom";
+  if (step === 1) return "continuous";
+  if (step === 2) return normalized[0] % 2 === 1 ? "odd" : "even";
   return "custom";
+}
+
+export function formatCourseWeeks(weeks: number[]): string {
+  const sorted = normalizeWeeks(weeks);
+  if (!sorted.length) return "未设置周次";
+  if (sorted.length === 1) return `第 ${sorted[0]} 周`;
+  const rule = detectCourseWeekRule(sorted);
+  if (rule === "custom") return `第 ${sorted.join("、")} 周`;
+  const range = `${sorted[0]}–${sorted.at(-1)}周`;
+  return rule === "continuous" ? range : `${range} · ${rule === "odd" ? "单周" : "双周"}`;
 }
 
 export function resolveCourseWeeks(
@@ -50,7 +61,7 @@ export function formatCourseWeekExpression(weeks: number[]): string {
   return normalized.length ? normalized.join(", ") : "1-18";
 }
 
-function normalizeWeeks(weeks: number[]): number[] {
+export function normalizeWeeks(weeks: number[]): number[] {
   return [...new Set(weeks.filter((week) => Number.isInteger(week) && week >= MIN_ACADEMIC_WEEK && week <= MAX_ACADEMIC_WEEK))]
     .sort((left, right) => left - right);
 }

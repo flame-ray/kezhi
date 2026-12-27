@@ -1,6 +1,6 @@
 // Actual app UI; local fixtures and synthetic bridge only. No school/network actions.
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {chromium}=require(process.env.KEZHI_PLAYWRIGHT_PATH||'C:/Users/RayFl/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium}=require(process.env.KEZHI_PLAYWRIGHT_PATH||'playwright');
 const base=process.env.KEZHI_UI_URL||'http://127.0.0.1:1421';
 const out='tmp/ui-minimal-redesign';
 (async()=>{
@@ -48,7 +48,7 @@ const out='tmp/ui-minimal-redesign';
   await page.getByRole('button',{name:/通透玻璃/}).click();
   await page.getByRole('slider',{name:'界面透光程度'}).fill('0.62');await page.getByRole('slider',{name:'界面透光程度'}).press('Tab');
   await page.waitForTimeout(350);await page.getByRole('button',{name:'完成',exact:true}).click();await page.waitForTimeout(450);
-  assert.match(await page.locator('.sidebar').evaluate(e=>getComputedStyle(e).backdropFilter),/blur/);
+  assert.match(await page.locator('.primary-navigation').evaluate(e=>getComputedStyle(e,'::before').backdropFilter),/blur/);
   assert.equal(await page.locator('.course-card').first().evaluate(e=>getComputedStyle(e).backdropFilter),'none');
   await page.screenshot({path:out+'/04-glass-wallpaper.png'});
   await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.background==='custom');

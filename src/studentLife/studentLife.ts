@@ -1,9 +1,9 @@
-import type { CourseMeeting, ScheduleSnapshot, TimetablePreset } from '../domain/schedule';
+import type { CourseMeeting, ScheduleSnapshot } from '../domain/schedule';
 import { isDateKey } from '../domain/termDate';
-import type { ResolvedAcademicCalendar } from '../domain/academicCalendar';
-import { coursesForAcademicDate } from '../domain/dayAgenda';
 import type { ScheduledCourseReminder } from '../reminders/reminderSchedule';
-import { createScheduleSyncPlan, type ScheduleSyncPlan, type SyncChoice } from '../sync/scheduleSync';
+import { createScheduleSyncPlan, officialCourseFields, type ScheduleSyncPlan, type SyncChoice } from '../sync/scheduleSync';
+
+export { nextDeparture, type Departure } from '../domain/courseCountdown';
 
 export interface Assignment {
   id: string; title: string; courseId?: string; courseTitle: string;
@@ -93,7 +93,8 @@ export function summarizeMeeting(c?: CourseMeeting): string {
   return c ? `${c.title} · 周${'一二三四五六日'[c.day - 1]} 第${c.startPeriod}–${c.endPeriod}节 · ${c.location || '教室待定'} · ${c.teacher || '教师待定'} · ${c.weeks.join('、')}周${c.note ? ` · ${c.note}` : ''}` : '无此课程';
 }
 export function officialFingerprint(courses: CourseMeeting[]): string {
-  const value = JSON.stringify(courses.map(c => [c.courseCode, c.title, c.teacher, c.day, c.startPeriod, c.endPeriod, [...c.weeks].sort((a,b)=>a-b), c.location, c.note ?? '']).sort((a,b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const rows = courses.map(course => JSON.stringify(officialCourseFields(course))).sort((a,b) => a.localeCompare(b));
+  const value = '[' + rows.join(',') + ']';
   let hash = 2166136261;
   for (const c of value) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
   return `${value.length}-${hash >>> 0}`;
@@ -129,21 +130,4 @@ export function buildAssignmentReminders(tasks: Assignment[], enabled: boolean, 
     return [{ id, key, courseId: task.courseId ?? '', assignmentId: task.id, week: 0, minutesBefore: task.reminderMinutes, at,
       title: `作业即将截止 · ${task.title}`, body: `${task.courseTitle || '独立任务'} · ${task.dueAt.replace('T', ' ')} 截止` }];
   }).sort((a,b) => a.at.getTime() - b.at.getTime());
-}
-export interface Departure { course: CourseMeeting; start: Date; end: Date }
-/** Already-resolved occurrences include single-class moves; never use the viewed week. */
-export function nextDeparture(courses: CourseMeeting[], preset: TimetablePreset, calendar: ResolvedAcademicCalendar, now = new Date()): Departure[] {
-  for (let offset = 0; offset < 211; offset++) {
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12);
-    const items = coursesForAcademicDate(courses, calendar, date).flatMap(course => {
-      if (course.status === 'cancelled') return [];
-      const from = preset.periods.find(p => p.index === course.startPeriod)?.start, to = preset.periods.find(p => p.index === course.endPeriod)?.end;
-      if (!from || !to) return [];
-      const [h, m] = from.split(':').map(Number), [eh, em] = to.split(':').map(Number);
-      const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m), end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), eh, em);
-      return end > now ? [{ course, start, end }] : [];
-    }).sort((a,b) => a.start.getTime() - b.start.getTime());
-    if (items.length) return items.filter(item => item.start <= now || item.start.getTime() === items[0].start.getTime());
-  }
-  return [];
 }

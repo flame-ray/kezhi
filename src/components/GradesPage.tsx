@@ -1,6 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import { gradeDistribution, gradeOutcome, mergeGrades, parseGradeCsv, summarizeGrades, type GradeRecord } from "../grades/gradeCenter";
 import { Icon } from "../ui/Icon";
+import { AnimatedNumber } from "../ui/AnimatedNumber";
+import "./native-stats.css";
+
+function termName(key: string) {
+  const [year, semester] = key.split("-");
+  return `${year}–${Number(year) + 1} · 第${semester === "1" ? "一" : "二"}学期`;
+}
 
 interface GradesPageProps {
   records: GradeRecord[];
@@ -20,13 +27,23 @@ export function GradesPage({ records, defaultYear, defaultSemester, onChange, on
     values.add(`${defaultYear}-${defaultSemester}`);
     return [...values].sort().reverse();
   }, [defaultSemester, defaultYear, records]);
+  const selectedTerm = terms.includes(term) ? term : "all";
   const filtered = useMemo(() => records.filter((record) => {
-    const matchesTerm = term === "all" || `${record.academicYear}-${record.semester}` === term;
+    const matchesTerm = selectedTerm === "all" || `${record.academicYear}-${record.semester}` === selectedTerm;
     const keyword = query.trim().toLowerCase();
     return matchesTerm && (!keyword || `${record.courseName} ${record.courseCode} ${record.category ?? ""}`.toLowerCase().includes(keyword));
-  }), [query, records, term]);
+  }), [query, records, selectedTerm]);
   const summary = useMemo(() => summarizeGrades(filtered), [filtered]);
   const distribution = useMemo(() => gradeDistribution(filtered), [filtered]);
+  const byTerm = useMemo(() => {
+    const groups = new Map<string, GradeRecord[]>();
+    for (const record of filtered) {
+      const key = `${record.academicYear}-${record.semester}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)?.push(record);
+    }
+    return groups;
+  }, [filtered]);
   const maxBucket = Math.max(1, ...distribution.map((bucket) => bucket.count));
 
   const importCsv = async (file?: File) => {
@@ -44,31 +61,115 @@ export function GradesPage({ records, defaultYear, defaultSemester, onChange, on
   };
 
   return (
-    <div className="view-stage data-page-stage" key="grades">
-      <section className="grades-page page-surface">
-        <header className="module-hero grades-hero">
-          <div><span className="eyebrow">ACADEMIC RECORD</span><h2>成绩中心</h2><p>成绩只保存在本机；绩点算法可用学校公布值覆盖。</p></div>
-          <div className="module-actions"><input ref={fileInput} className="hidden-file-input" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={(event) => void importCsv(event.target.files?.[0])} /><button className="soft-button" onClick={() => fileInput.current?.click()}><Icon name="upload" />导入 CSV</button><button className="primary-button" onClick={() => onEdit()}><Icon name="plus" />录入成绩</button></div>
-        </header>
+    <div className="view-stage stats-stage" key="grades">
+      <section className="stats-page grades-page" aria-label="成绩中心">
+        <div className="stats-layout">
+          <div className="stats-column">
+            <header className="stats-header">
+              <div className="stats-headline">
+                <h2>成绩中心</h2>
+                {records.length > 0 && (
+                  <label className="stats-tool stats-term">
+                    <Icon name="calendar" />
+                    <span>{selectedTerm === "all" ? "全部学期" : termName(selectedTerm).replace(/–\d{4}/, "")}</span>
+                    <Icon name="chevron-right" />
+                    <select aria-label="学期筛选" value={selectedTerm} onChange={event => setTerm(event.target.value)}>
+                      <option value="all">全部学期</option>
+                      {terms.map(value => <option key={value} value={value}>{termName(value)}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {records.length > 0 && (
+                <>
+                  <div className="stats-figure">
+                    {summary.averageScore === undefined
+                      ? <><AnimatedNumber value={summary.completedCount} /><small>门</small></>
+                      : <><AnimatedNumber value={summary.averageScore} decimals={1} /><small>分</small></>}
+                  </div>
+                  <p className="stats-statement">{summary.averageScore === undefined ? "已公布成绩" : "加权平均分"}</p>
+                  <p className="stats-note">已通过 {summary.passedCount} 门 · 未通过 {summary.failedCount} 门 · 待公布 {summary.courseCount - summary.completedCount} 门</p>
+                </>
+              )}
+            </header>
 
-        <div className="grade-summary-grid">
-          <article><span>平均分</span><strong>{summary.averageScore ?? "—"}</strong><small>按学分加权</small></article>
-          <article><span>平均绩点</span><strong>{summary.gpa ?? "—"}</strong><small>优先使用学校绩点</small></article>
-          <article><span>已获学分</span><strong>{summary.earnedCredits}</strong><small>尝试 {summary.attemptedCredits} 学分</small></article>
-          <article><span>通过率</span><strong>{summary.passRate === undefined ? "—" : `${summary.passRate}%`}</strong><small>{summary.passedCount} 通过 · {summary.failedCount} 未通过</small></article>
-        </div>
+            {!records.length && (
+              <section className="stats-glass stats-empty">
+                <Icon name="chart" />
+                <h3>还没有成绩记录</h3>
+                <p>录入第一门成绩，或导入包含课程名称、成绩和学分的 CSV 文件。</p>
+              </section>
+            )}
 
-        <div className="grade-content-grid">
-          <section className="grade-list-panel">
-            <div className="module-toolbar"><label className="compact-search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索课程" /></label><select value={term} onChange={(event) => setTerm(event.target.value)}><option value="all">全部学期</option>{terms.map((value) => { const [year, semester] = value.split("-"); return <option key={value} value={value}>{year}–{Number(year) + 1} · 第{semester === "1" ? "一" : "二"}学期</option>; })}</select></div>
-            <div className="grade-list">
-              {filtered.length ? filtered.map((record) => {
-                const outcome = gradeOutcome(record.score);
-                return <button className="grade-row" key={record.id} onClick={() => onEdit(record)}><span className={`grade-score ${outcome.status}`}>{record.score}</span><span className="grade-copy"><strong>{record.courseName}</strong><small>{record.courseCode || "无课程编号"} · {record.credits} 学分{record.category ? ` · ${record.category}` : ""}</small></span><span className="grade-term">{record.academicYear}–{record.academicYear + 1}<small>第{record.semester === 1 ? "一" : "二"}学期</small></span><Icon name="chevron-right" /></button>;
-              }) : <div className="module-empty"><span><Icon name="chart" /></span><h3>{records.length ? "没有匹配的成绩" : "还没有成绩记录"}</h3><p>可以手动录入，或导入包含课程名称、成绩和学分的 CSV。</p><button className="primary-button" onClick={() => onEdit()}><Icon name="plus" />录入第一门成绩</button></div>}
+            {records.length > 0 && (
+              <article className="stats-glass stats-chart">
+                <div className="stats-chart-title"><h3>成绩分布</h3><span>已公布 {summary.completedCount} 门</span></div>
+                <div className="stats-bars">
+                  {distribution.map(bucket => (
+                    <div key={bucket.label}>
+                      <span>{bucket.label}</span>
+                      <span className="stats-track">
+                        <i style={{ transform: `scaleX(${bucket.count / maxBucket})` }} />
+                      </span>
+                      <strong>{bucket.count}</strong>
+                    </div>
+                  ))}
+                </div>
+                <dl className="stats-stamps">
+                  <div><dt>平均绩点</dt><dd>{summary.gpa ?? "—"}</dd></div>
+                  <div><dt>已获学分</dt><dd>{summary.earnedCredits} <small>/ {summary.attemptedCredits}</small></dd></div>
+                  <div><dt>通过率</dt><dd>{summary.passRate === undefined ? "—" : `${summary.passRate}%`}</dd></div>
+                </dl>
+              </article>
+            )}
+
+            <div className="stats-actions">
+              <input ref={fileInput} hidden type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={event => void importCsv(event.target.files?.[0])} />
+              <button className="stats-tool" onClick={() => fileInput.current?.click()}><Icon name="upload" />导入 CSV</button>
+              <button className="stats-tool stats-primary" onClick={() => onEdit()}><Icon name="plus" />录入成绩</button>
             </div>
-          </section>
-          <aside className="grade-distribution-panel"><div><span className="eyebrow">分布</span><h3>{summary.completedCount} 门已公布</h3></div><div className="distribution-bars">{distribution.map((bucket) => <div key={bucket.label} className={`distribution-row tone-${bucket.tone}`}><span>{bucket.label}</span><i><b style={{ width: `${bucket.count / maxBucket * 100}%` }} /></i><strong>{bucket.count}</strong></div>)}</div><p><Icon name="shield" />统计结果仅供个人规划，不会上传或公开。</p></aside>
+          </div>
+          {records.length > 0 && (
+            <div className="stats-column">
+              <div className="stats-search stats-glass">
+                <Icon name="search" />
+                <input aria-label="搜索课程" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索课程" />
+                {query && <button aria-label="清空搜索" onClick={() => setQuery("")}><Icon name="close" /></button>}
+              </div>
+              {!filtered.length && (
+                <div className="stats-glass stats-empty">
+                  <h3>没有匹配的成绩</h3>
+                  <button className="stats-link" onClick={() => { setTerm("all"); setQuery(""); }}>查看全部成绩</button>
+                </div>
+              )}
+              {terms.map(key => {
+                const group = byTerm.get(key);
+                if (!group) return null;
+                return (
+                  <section key={key} className="stats-group">
+                    <h3>{termName(key)}</h3>
+                    <div className="stats-glass stats-list">
+                      {group.map(record => {
+                        const { status } = gradeOutcome(record.score);
+                        return (
+                          <button className="grade-row stats-row" key={record.id} onClick={() => onEdit(record)}>
+                            <Icon name={status === "pending" ? "clock" : status === "failed" ? "warning" : "book"} />
+                            <span className="stats-copy">
+                              <strong>{record.courseName}</strong>
+                              <span>{[record.courseCode, `${record.credits} 学分`, record.category].filter(Boolean).join(" · ")}</span>
+                            </span>
+                            <span className="stats-score">{record.score}</span>
+                            <Icon name="chevron-right" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+          <footer className="stats-note stats-privacy"><Icon name="shield" />成绩仅存本机，绩点优先使用学校公布值。</footer>
         </div>
       </section>
     </div>

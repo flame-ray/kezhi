@@ -66,5 +66,27 @@ const out=path.resolve('tmp/ui-root-back-calendar');fs.mkdirSync(out,{recursive:
   await page.getByRole('button',{name:'导入考试 ICS',exact:true}).click();await settle();await back();await settle();assert.equal(await dialog.count(),0);
   await back();await settle();assert.equal(await page.locator('.today-panel').count(),1);await back();await settle();assert.equal(await page.locator('.calendar-panel').count(),1);
   assert.deepEqual(errors,[]);console.log('PASS import dialog and secondary pages keep the existing back hierarchy');
+  const snapshot=await page.evaluate(async()=>{
+   const {defaultPresets,demoCourses}=await import('/src/data/demo.ts');
+   return {courses:demoCourses,presets:defaultPresets,activePresetId:'summer',termStartsOn:'2026-09-14',teachingStartsOn:'2026-09-17'};
+  });
+  await page.addInitScript(data=>{
+   // This scenario starts with a separate, already imported schedule in both stores.
+   localStorage.clear();
+   localStorage.setItem('kezhi.schedule.prototype.v2', JSON.stringify(data));
+   window.saved=data;
+  },snapshot);
+  await page.reload();await page.waitForFunction(()=>!!window.backListener);
+  await page.getByRole('button',{name:'展开周课表',exact:true}).click();await settle();
+  await page.locator('.active-page .course-card').first().click();await settle();
+  assert(await page.locator('.course-detail-dialog').isVisible());
+  await back();await settle();assert.equal(await page.getByRole('dialog').count(),0);
+  assert.equal(await page.locator('.app-shell').getAttribute('data-expanded'),'true');
+  await back();await settle();
+  assert.equal(await page.locator('.app-shell').getAttribute('data-expanded'),'false');
+  assert.equal(await homes(),0);
+  await back();await settle();assert.equal(await homes(),0);
+  assert.match(await page.locator('.material-snackbar').textContent(),/再返回一次回到桌面/);
+  assert.deepEqual(errors,[]);console.log('PASS Android back closes details, then exits focus before starting the root back pair');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

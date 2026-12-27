@@ -17,6 +17,10 @@ export default defineConfig({
   build: {
     target: "chrome105",
     minify: "esbuild",
-    sourcemap: true,
+    // Tauri embeds the whole dist folder. Keep debug maps out of release packages.
+    sourcemap: false,
+    rollupOptions: {
+      output: { manualChunks: { react: ["react", "react-dom/client"] } },
+    },
   },
 });

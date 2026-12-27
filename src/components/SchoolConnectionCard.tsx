@@ -9,6 +9,8 @@ export function SchoolConnectionCard({ snapshot, busy, onManage }: { snapshot: S
   const [credential, setCredential] = useState<string>('正在检查本机连接…');
   useEffect(() => {
     let cancelled = false;
+    setConnection(undefined);
+    setCredential('正在检查本机连接…');
     void (async () => {
       try {
         const next = await loadSavedConnection(snapshot);
@@ -16,7 +18,7 @@ export function SchoolConnectionCard({ snapshot, busy, onManage }: { snapshot: S
         setConnection(next);
         const saved = isTauriRuntime() && (await getLoginCredentialStatus({schoolId:next.account.schoolId,accountId:next.account.id})).saved;
         if (!cancelled) setCredential(saved ? '密码已在本机安全保存 · 登录过期时自动尝试重登' : '尚未保存密码 · 当前会话失效后需补充一次');
-      } catch (error) { if (!cancelled) setCredential(error instanceof Error ? error.message : String(error)); }
+      } catch (error) { if (!cancelled) { setConnection(undefined); setCredential(error instanceof Error ? error.message : String(error)); } }
     })();
     return () => { cancelled = true; };
   }, [snapshot.schoolId, snapshot.accountId]);

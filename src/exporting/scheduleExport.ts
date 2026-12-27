@@ -1,3 +1,4 @@
+import { formatCourseWeeks } from "../domain/courseWeeks";
 import type { CourseMeeting, ScheduleSnapshot, TimetablePreset } from "../domain/schedule";
 import { dateForCourse, isTeachingDate, type ResolvedAcademicCalendar } from "../domain/academicCalendar";
 import { effectiveReminderMinutes, normalizeReminderSettings } from "../reminders/reminderSchedule";
@@ -57,7 +58,7 @@ export function buildScheduleCsv(context: ExportContext): string {
     `周${["一", "二", "三", "四", "五", "六", "日"][course.day - 1]}`,
     course.startPeriod,
     course.endPeriod,
-    compressWeeks(course.weeks),
+    formatCourseWeeks(course.weeks),
     effectiveReminderMinutes(course, settings) > 0 ? `提前${effectiveReminderMinutes(course, settings)}分钟` : "关闭",
     course.note ?? "",
   ]);
@@ -159,14 +160,6 @@ function csvCell(value: string | number): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-function compressWeeks(weeks: number[]): string {
-  if (!weeks.length) return "";
-  const sorted = [...weeks].sort((a, b) => a - b);
-  const odd = sorted.every((week) => week % 2 === 1);
-  const even = sorted.every((week) => week % 2 === 0);
-  if (odd || even) return `${sorted[0]}-${sorted.at(-1)}周${odd ? "单周" : "双周"}`;
-  return sorted.join("、");
-}
 
 function toDateKey(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

@@ -24,5 +24,4 @@
 .group-slot.all-free { background: color-mix(in srgb, #258578 15%, transparent); }
 .group-slot p { margin: 6px 0; }
 .group-slot small { display: block; margin-top: 4px; }
-.groups-launch { white-space: nowrap; }
-@media(max-width: 600px) { .groups-dialog { width: 100%; } .groups-body { padding: 16px; } .group-agendas { grid-template-columns: 1fr; } .groups-tabs button { font-size: 13px; } .calendar-toolbar .groups-launch { display: inline-flex !important; padding: 8px 12px; min-height: 44px; } }
+@media(max-width: 600px) { .groups-dialog { width: 100%; } .groups-body { padding: 16px; } .group-agendas { grid-template-columns: 1fr; } .groups-tabs button { font-size: 13px; } }

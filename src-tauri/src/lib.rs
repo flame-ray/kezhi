@@ -1467,7 +1467,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_updates::check_app_update,
             app_actions::return_to_home,
+            app_actions::start_app_update,
+            app_actions::read_app_update,
+            app_actions::cancel_app_update,
+            app_actions::install_app_update,
+            app_actions::open_update_install_settings,
             app_actions::save_exam_calendar,
+            app_actions::export_share_card,
             app_actions::sync_course_widget,
             app_actions::read_course_widget_status,
             app_actions::pin_course_widget,

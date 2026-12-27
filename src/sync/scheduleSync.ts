@@ -1,4 +1,5 @@
 import type { CourseMeeting } from "../domain/schedule";
+import { normalizeWeeks } from "../domain/courseWeeks";
 
 export type SyncChoice = "local" | "official";
 export type SyncChangeKind = "added" | "removed" | "modified";
@@ -18,42 +19,54 @@ export interface ScheduleSyncPlan {
   checkedAt: string;
 }
 
-const comparableFields: Array<{ key: keyof CourseMeeting; label: string }> = [
+// Field order is persisted via officialFingerprint. Exclude local IDs, colors and reminders.
+const comparableFields = [
   { key: "courseCode", label: "课程编号" },
   { key: "title", label: "课程名称" },
   { key: "teacher", label: "教师" },
-  { key: "location", label: "教室" },
   { key: "day", label: "星期" },
   { key: "startPeriod", label: "开始节次" },
   { key: "endPeriod", label: "结束节次" },
   { key: "weeks", label: "周次" },
+  { key: "location", label: "教室" },
   { key: "note", label: "备注" },
-];
+] as const;
 
 export function createScheduleSyncPlan(localCourses: CourseMeeting[], officialCourses: CourseMeeting[], now = new Date()): ScheduleSyncPlan {
   const localSchoolCourses = localCourses.filter(isSchoolCourse);
   const officialSchoolCourses = officialCourses.map((course) => ({ ...course, source: "school" as const }));
   const unmatchedOfficial = new Map(officialSchoolCourses.map((course) => [course.id, course]));
   const matches: Array<{ local: CourseMeeting; official: CourseMeeting }> = [];
-  const removals: CourseMeeting[] = [];
 
-  for (const local of localSchoolCourses) {
-    const exact = unmatchedOfficial.get(local.id);
-    if (exact) {
-      matches.push({ local, official: exact });
-      unmatchedOfficial.delete(exact.id);
-      continue;
+  // Resolve each stronger kind of match for every local meeting first. Otherwise
+  // an earlier course can steal another section's exact match via the fallback.
+  // Content can still match when a previous sync preserved a local ID.
+  let remaining = localSchoolCourses;
+  for (const keyOf of matchKeys) {
+    if (!remaining.length || !unmatchedOfficial.size) break;
+    const groups = new Map<string, CourseMeeting[]>();
+    for (const official of unmatchedOfficial.values()) {
+      const key = keyOf(official);
+      if (!key) continue;
+      const group = groups.get(key) ?? [];
+      group.push(official);
+      groups.set(key, group);
     }
-
-    const candidates = [...unmatchedOfficial.values()].filter((official) => canMatch(local, official));
-    const closest = candidates.sort((left, right) => similarity(right, local) - similarity(left, local))[0];
-    if (closest) {
-      matches.push({ local, official: closest });
-      unmatchedOfficial.delete(closest.id);
-    } else {
-      removals.push(local);
-    }
+    remaining = remaining.filter(local => {
+      const key = keyOf(local);
+      const candidates = key ? groups.get(key) : undefined;
+      if (!candidates?.length) return true;
+      let closest = 0;
+      for (let i = 1; i < candidates.length; i++) {
+        if (similarity(candidates[i], local) > similarity(candidates[closest], local)) closest = i;
+      }
+      const [official] = candidates.splice(closest, 1);
+      matches.push({ local, official });
+      unmatchedOfficial.delete(official.id);
+      return false;
+    });
   }
+
 
   const changes: ScheduleSyncChange[] = [];
   let unchangedCount = 0;
@@ -72,7 +85,7 @@ export function createScheduleSyncPlan(localCourses: CourseMeeting[], officialCo
       changedFields,
     });
   }
-  for (const local of removals) {
+  for (const local of remaining) {
     changes.push({
       id: changeId("removed", local.id),
       kind: "removed",
@@ -129,23 +142,25 @@ function findChangedFields(local: CourseMeeting, official: CourseMeeting): strin
     .map(({ label }) => label);
 }
 
+export function officialCourseFields(c: CourseMeeting) {
+  return comparableFields.map(({ key }) => key === "weeks" ? normalizeWeeks(c.weeks) : c[key] ?? "");
+}
+
 function sameValue(left: unknown, right: unknown): boolean {
-  if (Array.isArray(left) && Array.isArray(right)) return left.join(",") === right.join(",");
-  return left === right;
+  if (Array.isArray(left) && Array.isArray(right)) return normalizeWeeks(left).join(",") === normalizeWeeks(right).join(",");
+  return (left ?? "") === (right ?? "");
 }
 
 function isSchoolCourse(course: CourseMeeting): boolean {
-  return course.source === "school" || course.id.startsWith("zf-");
+  return course.source === "school" || (course.source === undefined && /^(zf|portal)-/.test(course.id));
 }
 
-function canMatch(left: CourseMeeting, right: CourseMeeting): boolean {
-  if (left.sourceKey && right.sourceKey && left.sourceKey.trim().toLowerCase() === right.sourceKey.trim().toLowerCase()) return true;
-  return fallbackMatchKey(left) === fallbackMatchKey(right);
-}
-
-function fallbackMatchKey(course: CourseMeeting): string {
-  return [course.courseCode, course.title, course.teacher].map((value) => value.trim().toLowerCase()).join("|");
-}
+const matchKeys: Array<(course: CourseMeeting) => string | undefined> = [
+  course => course.id,
+  course => JSON.stringify(officialCourseFields(course)),
+  course => course.sourceKey?.trim().toLowerCase(),
+  course => JSON.stringify([course.courseCode, course.title, course.teacher].map(value => value.trim().toLowerCase())),
+];
 
 function similarity(left: CourseMeeting, right: CourseMeeting): number {
   let score = 0;

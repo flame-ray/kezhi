@@ -10,6 +10,7 @@ fs.mkdirSync(out, { recursive: true });
     await context.route("**/*", r => new URL(r.request().url()).origin === base ? r.continue() : r.abort());
     const page = await context.newPage(), errors = [];
     page.on("pageerror", e => errors.push(e.message));
+    await page.clock.setFixedTime(new Date("2026-09-14T09:00:00"));
     await page.goto(base);
     await page.evaluate(async () => {
       const { defaultPresets } = await import("/src/data/demo.ts");
@@ -46,7 +47,9 @@ fs.mkdirSync(out, { recursive: true });
     assert(!/本次停课/.test(await card().textContent()));
     assert.equal((await snapshot()).courseExceptions.length, 0);
     console.log("PASS cancellation persists across reload and undo restores original occurrence");
-    await page.getByRole("button", { name: "切换暗色主题", exact: true }).click(); await settle();
+    await page.getByRole('button',{name:'设置',exact:true}).click(); await settle();
+    await page.getByRole('button',{name:'深色',exact:true}).click();
+    await page.getByRole('button',{name:'完成',exact:true}).click(); await settle();
     await open();
     await dialog.getByLabel("调至日期").fill("2026-09-23");
     await dialog.getByLabel("开始节次").selectOption("3");

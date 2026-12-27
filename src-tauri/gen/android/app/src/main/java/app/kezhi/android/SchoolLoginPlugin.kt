@@ -238,14 +238,6 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   @Command
-  fun cancelRefresh(invoke: Invoke) {
-    activity.runOnUiThread {
-      savedRefresh?.cancel()
-      invoke.resolve()
-    }
-  }
-
-  @Command
   fun status(invoke: Invoke) {
     activity.runOnUiThread {
       val currentUrl = confirmedCurrentUrl.ifEmpty { loginWebView?.url ?: "" }

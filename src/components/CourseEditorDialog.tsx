@@ -6,6 +6,7 @@ import { DialogSurface } from "../ui/DialogSurface";
 
 export interface CourseDraftSlot {
   day: DayOfWeek;
+  week?: number;
   startPeriod: number;
   endPeriod?: number;
 }
@@ -39,6 +40,7 @@ export function CourseEditorDialog({ meeting, initialSlot, maxPeriod, onSave, on
   const [reminderMinutes, setReminderMinutes] = useState(meeting?.reminderMinutes === 0 ? "off" : meeting?.reminderMinutes ? String(meeting.reminderMinutes) : "default");
   const [error, setError] = useState<string>();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const draftWeek = !meeting && initialSlot?.week;
 
   const save = () => {
     if (!title.trim()) {
@@ -55,11 +57,12 @@ export function CourseEditorDialog({ meeting, initialSlot, maxPeriod, onSave, on
       return;
     }
     onSave({
+      ...meeting,
       id: meeting?.id ?? `manual-${Date.now()}`,
-      courseCode: courseCode.trim() || `MANUAL-${Date.now().toString().slice(-5)}`,
+      courseCode: courseCode.trim() || (meeting ? "" : `MANUAL-${Date.now().toString().slice(-5)}`),
       title: title.trim(),
-      teacher: teacher.trim() || "未设置教师",
-      location: location.trim() || "未设置教室",
+      teacher: teacher.trim() || (meeting ? "" : "未设置教师"),
+      location: location.trim() || (meeting ? "" : "未设置教室"),
       day,
       startPeriod,
       endPeriod,
@@ -90,7 +93,16 @@ export function CourseEditorDialog({ meeting, initialSlot, maxPeriod, onSave, on
           </div>
 
           <div className="form-section">
-            <span className="field-label">上课周次</span>
+            <div className="course-week-heading">
+              <span className="field-label">上课周次</span>
+              {draftWeek && <button type="button" className="soft-button" onClick={() => {
+                setWeekRule("continuous");
+                setWeekStart(draftWeek);
+                setWeekEnd(draftWeek);
+                setCustomWeeks(String(draftWeek));
+                setError(undefined);
+              }}>仅第 {draftWeek} 周</button>}
+            </div>
             <div className="rule-tabs">{([['continuous','连续'],['odd','单周'],['even','双周'],['custom','自定义']] as const).map(([value, label]) => <button className={weekRule === value ? "active" : ""} onClick={() => setWeekRule(value)} key={value}>{label}</button>)}</div>
             {weekRule === "custom" ? (
               <label className="field custom-weeks"><span>指定周次</span><input value={customWeeks} onChange={(event) => setCustomWeeks(event.target.value)} placeholder="例如：1-4, 7, 9-12" /><small>支持逗号和范围</small></label>

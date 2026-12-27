@@ -1,0 +1,19 @@
+/* The wash and its much brighter rim share the same local pointer position. */
+:root button > .touch-light {
+  pointer-events:none; position:absolute; inset:0; z-index:4; border-radius:inherit;
+  width:auto; height:auto; margin:0; padding:0; display:block;
+  background:radial-gradient(54px 44px at var(--light-x) var(--light-y),#fffb,#fff2 48%,transparent);
+  opacity:.52; transition:opacity 160ms ease-out;
+}
+:root[data-theme="dark"] button > .touch-light { opacity:.38; }
+:root button > .touch-light::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; padding:1.5px;
+  background:radial-gradient(68px at var(--light-x) var(--light-y),white 8%,var(--native-action) 38%,transparent);
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  -webkit-mask-composite:xor;
+  mask-composite:exclude;
+}
+:root[data-theme] button > .touch-light.leaving { opacity:0; }
+@media (prefers-reduced-motion:reduce),(forced-colors:active) {
+  :root button > .touch-light { display:none; }
+}

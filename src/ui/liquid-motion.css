@@ -5,7 +5,10 @@
   overflow: hidden;
   transform: none;
   transform-origin: center;
-  transition-property: background-color, border-color, color, box-shadow;
+  transition-property: background-color, border-color, color, box-shadow, opacity;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root button[data-spring-press="true"]:active:not(:disabled) { opacity:.72; transition-duration:100ms; }
 }
 :root button[data-feedback-containing="true"] { position: relative; }
 :root[data-interaction-feedback="spring"] button:not(.course-card,.agenda-course,.calendar-cell,.course-draft-slot,.sheet-handle,[draggable="true"],[data-feedback="none"]):is(:hover,:active):not(:disabled) { transform: none; }
@@ -17,12 +20,11 @@
    entry name and clears transforms before drag, keyboard and back handling. */
 :root .material-backdrop[data-phase="enter"] .material-dialog:not([data-entered="true"]):not([data-dragging="true"]) {
   transform-origin: 50% 70%;
-  animation: material-dialog-in 480ms linear both;
+  animation: material-dialog-in 300ms linear both;
 }
 @keyframes material-dialog-in {
-  0% { opacity: 0; transform: translate3d(0,24px,0) scale(.92,.94); animation-timing-function: cubic-bezier(.16,.8,.2,1); }
-  58% { opacity: 1; transform: translate3d(0,-3px,0) scale(1.015,1.009); animation-timing-function: ease-in-out; }
-  78% { opacity: 1; transform: translate3d(0,1px,0) scale(.996,.997); animation-timing-function: ease-out; }
+  0% { opacity: 0; filter:blur(4px); transform: translate3d(0,8px,0) scale(.94); animation-timing-function: cubic-bezier(.16,.8,.2,1); }
+  68% { opacity: 1; filter:blur(0); transform: translate3d(0,-1px,0) scale(1.005); animation-timing-function: ease-out; }
   100% { opacity: 1; transform: translate3d(0,0,0) scale(1); }
 }
 @keyframes material-sheet-in {
@@ -35,10 +37,30 @@
   :root .material-backdrop[data-phase="enter"] .material-dialog:not([data-entered="true"]):not([data-dragging="true"]) {
     transform-origin: center bottom;
     animation-name: material-sheet-in;
-    animation-duration: 520ms;
+    animation-duration: 360ms;
   }
 }
 @media (prefers-reduced-motion:reduce) {
   :root .material-backdrop[data-phase="enter"] .material-dialog:not([data-entered="true"]):not([data-dragging="true"]) { animation: none; }
   :root button[data-spring-press="true"], :root .navigation-indicator[data-moving="true"] { will-change: auto; }
+}
+
+/* Feedback starts as a compact capsule and unfolds around the message. */
+:root[data-theme] .toast.material-snackbar {
+  border-radius:32px; box-shadow:inset 0 1px 1px var(--native-rim),0 12px 28px #10132420;
+}
+:root[data-appearance="glass"] .toast.material-snackbar {
+  background:color-mix(in srgb,var(--surface) 82%,transparent); backdrop-filter:var(--native-blur); -webkit-backdrop-filter:var(--native-blur);
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root .toast.material-snackbar[data-phase="enter"] { animation:toast-pill-in 400ms both; }
+  :root .toast.material-snackbar[data-phase="enter"] > span { animation:toast-message-in 230ms 85ms both; }
+  :root .toast.material-snackbar[data-phase="exit"] { animation:toast-pill-out 195ms both; }
+  @keyframes toast-pill-in {
+    0% { clip-path:inset(5% 43% round 36px); transform:translateY(18px) scale(.91); opacity:0; animation-timing-function:cubic-bezier(.12,.73,.24,1); }
+    65% { clip-path:inset(0 0 round 32px); transform:translateY(-3px) scale(1.015,1.04); opacity:1; }
+    100% { clip-path:inset(0 0 round 32px); transform:none; }
+  }
+  @keyframes toast-message-in { from { opacity:0; transform:translateY(4px); filter:blur(2px); } }
+  @keyframes toast-pill-out { to { opacity:0; transform:translateY(8px) scale(.92); clip-path:inset(8% 35% round 32px); } }
 }

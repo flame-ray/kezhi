@@ -20,11 +20,88 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ExamCalendarFileArgs { lateinit var content: String }
 @InvokeArg
 class CourseWidgetArgs { lateinit var content: String }
+@InvokeArg
+class ShareCardArgs { lateinit var content: String; var share: Boolean = false }
 
 @TauriPlugin
 class AppActionsPlugin(private val activity: Activity) : Plugin(activity) {
   private val exporting = AtomicBoolean(false)
   private val worker = Executors.newSingleThreadExecutor()
+  private val updater = AppUpdateDownload(activity)
+
+  @Command fun startAppUpdate(invoke: Invoke) {
+    try { updater.start(); invoke.resolve() } catch (error: Exception) { invoke.reject(error.message ?: "无法开始更新", error) }
+  }
+  @Command fun readAppUpdate(invoke: Invoke) {
+    try { val value = updater.status(); invoke.resolve(JSObject().apply { value.keys().forEach { put(it, value.get(it)) } }) }
+    catch (error: Exception) { invoke.reject("无法读取下载状态", error) }
+  }
+  @Command fun cancelAppUpdate(invoke: Invoke) { updater.cancel(); invoke.resolve() }
+  @Command fun installAppUpdate(invoke: Invoke) {
+    worker.execute {
+      try {
+        val (status, intent) = updater.prepareInstall()
+        activity.runOnUiThread {
+          try {
+            if (intent != null) {
+              // Verification runs in the background. The user may have left the app meanwhile.
+              if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) {
+                invoke.reject("请返回课织后点“安装更新”")
+                return@runOnUiThread
+              }
+              activity.startActivity(intent)
+            }
+            invoke.resolve(JSObject().put("status", status))
+          } catch (error: Exception) { invoke.reject(error.message ?: "无法打开安装界面", error) }
+        }
+      } catch (error: Exception) { invoke.reject(error.message ?: "无法打开安装界面", error) }
+    }
+  }
+  @Command fun openUpdateInstallSettings(invoke: Invoke) {
+    activity.runOnUiThread { try { updater.openSettings(); invoke.resolve() } catch (error: Exception) { invoke.reject(error.message ?: "无法打开安装权限设置", error) } }
+  }
+
+  @Command
+  fun exportShareCard(invoke: Invoke) {
+    if (!exporting.compareAndSet(false, true)) { invoke.reject("已有文件正在导出"); return }
+    try {
+      val args = invoke.parseArgs(ShareCardArgs::class.java)
+      require(args.content.length <= 16 * 1024 * 1024 && args.content.startsWith("iVBORw0KGgo")) { "图片格式或大小无效" }
+      if (args.share) {
+        worker.execute {
+          try {
+            val file = java.io.File(activity.cacheDir, "kezhi-share.png")
+            file.writeBytes(ShareCardNative.decode(args.content))
+            val uri = ShareCardNative.contentUri(activity, file)
+            val send = ShareCardNative.shareIntent(uri)
+            activity.runOnUiThread {
+              try { activity.startActivity(Intent.createChooser(send, "分享课表")); invoke.resolve(JSObject().put("shared", true)) }
+              catch (error: Exception) { invoke.reject("无法打开系统分享", error) }
+              finally { exporting.set(false) }
+            }
+          } catch (error: Exception) { exporting.set(false); invoke.reject("无法生成分享图片", error) }
+        }
+      } else activity.runOnUiThread {
+        try { startActivityForResult(invoke, ShareCardNative.saveIntent(), "shareCardFileChosen") }
+        catch (error: Exception) { exporting.set(false); invoke.reject("无法打开系统文件保存窗口", error) }
+      }
+    } catch (error: Exception) { exporting.set(false); invoke.reject(error.message ?: "图片无效", error) }
+  }
+
+  @ActivityCallback
+  fun shareCardFileChosen(invoke: Invoke, result: ActivityResult) {
+    val uri = result.data?.data
+    if (result.resultCode != Activity.RESULT_OK || uri == null) { exporting.set(false); invoke.resolve(JSObject().put("saved", false)); return }
+    worker.execute {
+      try {
+        val bytes = ShareCardNative.decode(invoke.parseArgs(ShareCardArgs::class.java).content)
+        val stream = activity.contentResolver.openOutputStream(uri, "w") ?: error("文件不可写")
+        stream.use { it.write(bytes) }
+        invoke.resolve(JSObject().put("saved", true))
+      } catch (error: Exception) { invoke.reject("图片保存失败，请重新选择位置", error) }
+      finally { exporting.set(false) }
+    }
+  }
 
   @Command
   fun readCourseWidgetStatus(invoke: Invoke) {

@@ -11,6 +11,11 @@ import "./ui/dialogs-glass.css";
 import "./backgrounds/background.css";
 import "./ui/liquid-glass.css";
 import "./ui/liquid-motion.css";
+import "./ui/native.css";
+import "./ui/native-shell.css";
+import "./components/native-detail.css";
+import "./components/empty-native.css";
+import "./ui/week-focus.css";
 import { initializeAppearance } from "./ui/appearance";
 
 const disposeAppearance = initializeAppearance();

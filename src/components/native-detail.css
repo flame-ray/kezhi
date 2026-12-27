@@ -1,0 +1,118 @@
+/* Only course details have multiple resting heights. Other forms keep their
+   intrinsic height and their keyboard-aware close gesture. */
+:root[data-theme] .material-dialog.course-detail-dialog {
+  height:min(540px,calc(var(--dialog-viewport,100dvh) * .72));
+  display:flex; flex-direction:column; justify-content:flex-start;
+  border-radius:32px; overflow:hidden;
+  touch-action:pan-down pinch-zoom;
+}
+:root[data-theme] .course-detail-dialog[data-detent="peek"] { height:min(206px,calc(var(--dialog-viewport,100dvh) * .46)); }
+:root[data-theme] .course-detail-dialog[data-detent="full"] { height:calc(var(--dialog-viewport,100dvh) * .92); }
+.course-sheet-window { display:contents; }
+@media(max-width:760px) {
+  /* Fixed bottom clip keeps the rounded corners while the sheet slides. */
+  .course-sheet-window {
+    display:grid; place-self:stretch; min-height:0; grid-template-rows:minmax(0,1fr);
+    align-items:end; pointer-events:none; overflow:clip; border-radius:0 0 32px 32px;
+  }
+  [data-phase="enter"] .course-sheet-window > .course-detail-dialog { pointer-events:auto; }
+  :root[data-theme] .material-dialog.course-detail-dialog[data-dragging] {
+    height:calc(var(--dialog-viewport,100dvh) * .92); will-change:transform;
+  }
+  :root[data-appearance="glass"][data-theme] .material-dialog.course-detail-dialog {
+    -webkit-backdrop-filter:none; backdrop-filter:none;
+    background:linear-gradient(150deg,#ffffff0d,transparent 45%),color-mix(in srgb,var(--surface) 97%,transparent);
+  }
+}
+:root .course-detail-dialog .sheet-handle { height:36px; min-height:36px; width:100%; }
+:root .course-detail-dialog .sheet-handle > span { width:40px; height:5px; transition:transform .22s var(--motion-spring),opacity .2s; }
+:root .course-detail-dialog .sheet-handle:active > span,
+:root .course-detail-dialog[data-dragging] .sheet-handle > span { transform:scaleX(1.45); opacity:.9; }
+:root .course-detail-dialog .sheet-handle:focus-visible { outline-offset:-4px; }
+:root[data-theme][data-appearance] .material-dialog.course-detail-dialog .course-summary {
+  flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none;
+  padding:0 21px max(20px,env(safe-area-inset-bottom)); border:0; background:transparent; box-shadow:none; border-radius:0;
+}
+.course-summary .detail-overview { position:relative; }
+/* Allow native upward scrolling in the last stop. At the top, a downward
+   gesture still belongs to the sheet. Never disable scrolling in other forms. */
+:root .course-detail-dialog .course-summary { touch-action:pinch-zoom; user-select:none; -webkit-user-select:none; }
+:root .course-detail-dialog[data-detent="full"] .course-summary { touch-action:pan-down pinch-zoom; }
+:root .course-detail-dialog .course-summary[data-scrolled] { touch-action:pan-y pinch-zoom; }
+:root .course-detail-dialog[data-dragging] .course-summary { cursor:grabbing; }
+:root .course-detail-dialog[data-detent="peek"]:not([data-dragging]) .detail-more { display:none; }
+:root .course-detail-dialog[data-detent="peek"]:not([data-dragging]) .detail-overview h2 { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+:root .course-detail-dialog .detail-location-button > strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:root .course-detail-dialog[data-detent="middle"]:not([data-dragging]) .detail-week-map { display:none; }
+:root .course-summary .detail-actions { top:0; right:0; gap:6px; }
+:root .course-summary .detail-actions .icon-button {
+  width:40px; height:40px; border-radius:50%; background:var(--native-well); color:var(--text); box-shadow:none; border:0;
+}
+.detail-when { display:flex; gap:7px; align-items:center; font-weight:520; font-size:13px; color:var(--muted); min-height:23px; }
+.detail-when i { width:9px; height:9px; border-radius:50%; background:var(--course-accent); }
+:root .course-summary .detail-overview h2 { font-size:clamp(22px,6vw,27px); font-weight:650; margin:5px 84px 7px 0; line-height:1.28; overflow-wrap:anywhere; }
+.detail-time { display:flex; gap:9px; align-items:center; font-variant-numeric:tabular-nums; font-size:clamp(24px,8vw,34px); font-weight:520; line-height:1.22; letter-spacing:-.044em; }
+.detail-time span { font-weight:400; color:var(--muted); }
+:root .course-summary .detail-overview .detail-location-button {
+  padding:0; gap:6px; min-height:44px; margin:2px 0; text-align:left; color:var(--native-accent);
+  background:none; border:0; border-radius:12px; max-width:100%; width:fit-content;
+}
+.detail-overview .detail-location-button strong { font-size:15px; font-weight:560; overflow-wrap:anywhere; }
+.detail-overview .detail-location-button svg { width:18px; height:18px; }
+.detail-overview .detail-location-button svg:last-child { width:15px; }
+.detail-more { margin-top:15px; }
+.detail-shortcuts { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+:root .course-summary .detail-shortcuts .soft-button { flex:1 1 auto; min-width:0; padding:0 12px; margin:0; font-size:14px; width:auto; border-radius:24px; min-height:46px; color:var(--text); background:var(--native-well); }
+:root .course-summary .detail-shortcuts button:first-child { color:var(--native-on-action); background:var(--native-action); }
+:root .course-summary .detail-list, :root .course-summary .reminder-row, .detail-week-map {
+  gap:0; padding:0 15px; background:var(--native-panel); border-radius:22px; border:1px solid var(--native-rim);
+}
+:root .course-summary .detail-list > div { min-height:51px; padding:11px 0; display:grid; align-items:center; grid-template-columns:22px auto 1fr; gap:6px; }
+:root .course-summary .detail-list svg, :root .course-summary .reminder-row svg { color:var(--muted); }
+:root .course-summary .detail-list span { font-size:14px; color:var(--muted); white-space:nowrap; }
+:root .course-summary .detail-list strong { font-size:14px; font-weight:540; text-align:right; overflow-wrap:anywhere; line-height:1.45; }
+:root .course-summary .reminder-row { margin-top:12px; min-height:72px; padding-block:12px; }
+:root .course-summary .reminder-row > span { align-items:center; }
+.detail-week-map { margin-top:14px; padding-block:15px; }
+.detail-week-map h3 { font-size:14px; font-weight:550; margin:0 0 12px; }
+.detail-week-map > div { display:grid; grid-template-columns:repeat(10,1fr); gap:6px 3px; font-size:12px; font-variant-numeric:tabular-nums; text-align:center; }
+.detail-week-map span { padding:6px 0; border-radius:10px; color:var(--muted); background:var(--native-well); }
+.detail-week-map span[data-class="true"] { color:var(--text); background:color-mix(in srgb,var(--course-accent) 22%,transparent); font-weight:600; }
+.detail-note { font-size:14px; color:var(--muted); line-height:1.6; overflow-wrap:anywhere; }
+@media (max-width:360px),(min-width:761px) {
+  :root .course-summary .detail-shortcuts .soft-button { font-size:13px; padding-inline:8px; }
+  :root .course-detail-dialog .course-summary { padding-inline:15px; }
+  .detail-week-map > div { grid-template-columns:repeat(5,1fr); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .course-detail-dialog .detail-more > * { animation:detail-lift .32s var(--motion-out) both; }
+  .course-detail-dialog .detail-more > :nth-child(2) { animation-delay:.045s; }
+  .course-detail-dialog .detail-more > :nth-child(n+3) { animation-delay:.085s; }
+  @keyframes detail-lift { from { transform:translateY(10px); opacity:0; } }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root[data-theme] .material-dialog.course-detail-dialog, :root .course-detail-dialog .sheet-handle > span { transition:none; }
+}
+
+/* Keep the material tied to the course color through the expansion. */
+:root[data-theme] .material-backdrop .material-dialog.course-detail-dialog[data-morph] {
+  animation:none; transform-origin:50% 50%;
+}
+:root .course-detail-dialog { isolation:isolate; }
+:root .material-dialog.course-detail-dialog::before {
+  content:""; display:block; position:absolute; z-index:-1; pointer-events:none; inset:0 0 auto;
+  width:100%; height:208px; margin:0; border-radius:0;
+  background:radial-gradient(ellipse 86% 90% at 7% 4%,color-mix(in srgb,var(--course-accent) 28%,transparent),transparent),
+    radial-gradient(ellipse 50% 82% at 86% 8%,color-mix(in srgb,var(--course-bg) 64%,transparent),transparent);
+}
+:root .course-detail-dialog .detail-when i {
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--course-accent) 16%,transparent);
+}
+:root .course-detail-dialog .detail-location-button { color:color-mix(in srgb,var(--course-accent) 71%,var(--text)); }
+@media(prefers-reduced-motion:no-preference) {
+  :root .course-detail-dialog .detail-when i { animation:course-beacon 630ms ease-out 180ms; }
+  @keyframes course-beacon {
+    from { transform:scale(.4); box-shadow:0 0 0 1px var(--course-accent); }
+    60% { transform:scale(1.2); box-shadow:0 0 0 12px color-mix(in srgb,var(--course-accent) 6%,transparent); }
+  }
+}

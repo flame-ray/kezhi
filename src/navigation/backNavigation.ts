@@ -1,42 +1,38 @@
-export interface AppBackState {
-  syncReviewOpen: boolean;
-  importOpen: boolean;
-  calendarImportOpen: boolean;
-  courseEditorOpen: boolean;
-  gradeEditorOpen: boolean;
-  exportOpen: boolean;
-  timetableOpen: boolean;
-  settingsOpen: boolean;
-  courseDetailsOpen: boolean;
-  secondaryPageOpen: boolean;
+// Keyboard and Android back must both address the last mounted dialog, including
+// nested wizards. Consume another back gesture during exit to protect the page below.
+export interface DialogLayer {
+  element: HTMLElement;
+  onBack: () => void;
 }
 
-export type AppBackDestination =
-  | "sync-review"
-  | "import"
-  | "calendar-import"
-  | "course-editor"
-  | "grade-editor"
-  | "export"
-  | "timetable"
-  | "settings"
-  | "course-details"
-  | "secondary-page"
-  | "root";
+const layers: DialogLayer[] = [];
 
-const backPriority: ReadonlyArray<readonly [keyof AppBackState, AppBackDestination]> = [
-  ["syncReviewOpen", "sync-review"],
-  ["importOpen", "import"],
-  ["calendarImportOpen", "calendar-import"],
-  ["courseEditorOpen", "course-editor"],
-  ["gradeEditorOpen", "grade-editor"],
-  ["exportOpen", "export"],
-  ["timetableOpen", "timetable"],
-  ["settingsOpen", "settings"],
-  ["courseDetailsOpen", "course-details"],
-  ["secondaryPageOpen", "secondary-page"],
-];
+export function currentDialog() {
+  return layers.at(-1)?.element;
+}
 
-export function resolveAppBackDestination(state: AppBackState): AppBackDestination {
-  return backPriority.find(([key]) => state[key])?.[1] ?? "root";
+export function goBackInDialog(): boolean {
+  const dialog = layers.at(-1);
+  if (!dialog) return false;
+  if (dialog.element.dataset.phase !== 'exit') dialog.onBack();
+  return true;
+}
+
+export function registerDialog(element: HTMLElement, onBack: () => void) {
+  const layer = { element, onBack };
+  layers.push(layer);
+  syncFocus();
+  return () => {
+    const index = layers.indexOf(layer);
+    if (index < 0) return;
+    layers.splice(index, 1);
+    syncFocus();
+  };
+}
+
+function syncFocus() {
+  const top = currentDialog();
+  for (const { element } of layers) element.inert = element !== top;
+  const app = document.querySelector<HTMLElement>('.app-shell');
+  if (app) app.inert = !!top;
 }

@@ -25,7 +25,7 @@ export function visibleAcademicWeek(date: Date, calendar: ResolvedAcademicCalend
 export function coursesForAcademicDate(courses: CourseMeeting[], calendar: ResolvedAcademicCalendar, date: Date): CourseMeeting[] {
   if (!isTeachingDate(calendar, date)) return [];
   const { week, day } = academicPositionForDate(date, calendar);
-  if (week < 1 || week > 30) return [];
+  if (week < MIN_ACADEMIC_WEEK || week > MAX_ACADEMIC_WEEK) return [];
   return courses
     .filter((course) => course.day === day && course.weeks.includes(week))
     .sort((left, right) => left.startPeriod - right.startPeriod || left.endPeriod - right.endPeriod);
@@ -39,7 +39,7 @@ export function agendaCourseState(course: CourseMeeting, preset: TimetablePreset
   if (!start || !end) return "scheduled";
   const currentMinutes = now.getHours() * 60 + now.getMinutes();
   if (currentMinutes < minutes(start)) return "upcoming";
-  if (currentMinutes <= minutes(end)) return "active";
+  if (currentMinutes < minutes(end)) return "active";
   return "finished";
 }
 

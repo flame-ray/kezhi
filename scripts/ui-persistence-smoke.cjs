@@ -1,6 +1,6 @@
 // Local synthetic data only. Simulates renderer termination with an unfinished native save.
 const assert = require('node:assert/strict');
-const {chromium} = require(process.env.KEZHI_PLAYWRIGHT_PATH || 'C:/Users/RayFl/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const {chromium} = require(process.env.KEZHI_PLAYWRIGHT_PATH || 'playwright');
 const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -35,7 +35,9 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
   await page.goto(base); await page.getByRole('button',{name:'一键更新课表'}).waitFor();
   await page.evaluate(async()=>{
    const {defaultPresets,demoCourses}=await import('/src/data/demo.ts');
-   localStorage.setItem('__disk',JSON.stringify({courses:[demoCourses[0]],presets:defaultPresets,activePresetId:'summer',schoolName:'本地课表',academicYear:2026,semester:1,studentGrade:1,termStartsOn:'2026-09-14',teachingStartsOn:'2026-09-14'}));
+   const course={...demoCourses[0],source:'school',sourceKey:'demo-source',weeks:[1,5],teacher:''};
+   const courseExceptions=[{courseId:course.id,originalDate:'2026-10-13',kind:'cancel'}];
+   localStorage.setItem('__disk',JSON.stringify({courses:[course],courseExceptions,presets:defaultPresets,activePresetId:'summer',schoolName:'本地课表',academicYear:2026,semester:1,studentGrade:1,termStartsOn:'2026-09-14',teachingStartsOn:'2026-09-14'}));
    localStorage.removeItem('kezhi.schedule.prototype.v2');
   });
   await page.reload(); await page.getByRole('button',{name:/调整作息/}).click();
@@ -45,6 +47,27 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1421';
   await page.reload(); await page.waitForFunction(()=>JSON.parse(localStorage.getItem('__disk')).activePresetId==='winter');
   assert.match(await page.getByRole('button',{name:/调整作息/}).getAttribute('aria-label'),/冬/);
   console.log('PASS winter preset survives abrupt reload with native write unfinished');
+  const edit = async () => {
+   await page.locator('.active-page .course-card').first().click();
+   await page.getByRole('button',{name:'编辑课程',exact:true}).click();
+  };
+  await edit();
+  await page.getByRole('button',{name:'保存课程',exact:true}).click();
+  const stored=(await cache()).courses[0];
+  assert.deepEqual(stored.weeks,[1,5]);
+  assert.equal(stored.source,'school'); assert.equal(stored.sourceKey,'demo-source'); assert.equal(stored.teacher,'');
+  console.log('PASS course edit preserves nonconsecutive weeks, blank fields and official matching key');
+  await page.reload(); await edit();
+  await page.getByRole('button',{name:'删除课程',exact:true}).click();
+  await page.getByRole('button',{name:'再次点击确认删除',exact:true}).click();
+  assert.equal((await cache()).courseExceptions.length,0);
+  await page.getByRole('button',{name:'撤销删除',exact:true}).click();
+  assert.deepEqual((await cache()).courses,[stored]);
+  await page.reload(); await page.locator('.active-page .course-card').first().waitFor();
+  assert.deepEqual((await disk()).courses,[stored]);
+  assert.deepEqual((await disk()).courseExceptions,[{courseId:stored.id,originalDate:'2026-10-13',kind:'cancel'}]);
+  assert.equal((await disk()).activePresetId,'winter');
+  console.log('PASS undo restores course and cancellation after restart, preserving timetable');
   await page.locator('.active-page .course-card').first().click();
   await page.getByRole('button',{name:'编辑课程',exact:true}).click();
   await page.getByRole('button',{name:'删除课程',exact:true}).click();

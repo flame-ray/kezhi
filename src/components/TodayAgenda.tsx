@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
-import { academicPositionForDate, agendaCourseState, coursesForAcademicDate, sameLocalDate } from "../domain/dayAgenda";
+import { academicPositionForDate, agendaCourseState, coursesForAcademicDate, sameLocalDate, type AgendaCourseState } from "../domain/dayAgenda";
 import type { ResolvedAcademicCalendar } from "../domain/academicCalendar";
-import type { CourseMeeting, DayOfWeek, TimetablePreset } from "../domain/schedule";
+import { MAX_ACADEMIC_WEEK, MIN_ACADEMIC_WEEK, type CourseMeeting, type DayOfWeek, type TimetablePreset } from "../domain/schedule";
 import { alternatingWeekLabel } from "../domain/weekPattern";
 import { Icon } from "../ui/Icon";
+import { useMinuteClock } from "../ui/useMinuteClock";
 import { SwipePager } from "../ui/SwipePager";
 import { reducedMotion } from "../ui/Motion";
-import { examState, localDateKey, type ExamRecord } from "../exams/exams";
+import { examEnd, examStart, examState, localDateKey, type ExamRecord } from "../exams/exams";
 import { DueAssignments } from '../studentLife/StudentLifeDialogs';
 import type { Assignment } from '../studentLife/studentLife';
+import "./native-agenda.css";
 
 const weekNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 const stateLabels = { upcoming: "待上课", active: "上课中", finished: "已结束", scheduled: "已安排", cancelled: "本次停课／已调走" } as const;
@@ -18,7 +20,7 @@ interface TodayAgendaProps {
   preset: TimetablePreset;
   calendar: ResolvedAcademicCalendar;
   onSelect: (course: CourseMeeting, date: Date) => void;
-  onCreate: (day: DayOfWeek, period: number) => void;
+  onCreate: (day: DayOfWeek, period: number, week?: number) => void;
   onOpenWeek: (week: number) => void;
   exams?: ExamRecord[];
   onOpenExams?: () => void;
@@ -28,26 +30,41 @@ interface TodayAgendaProps {
 }
 
 export function TodayAgenda({ courses, preset, calendar, onSelect, onCreate, onOpenWeek, exams = [], onOpenExams, onEditExam, assignments = [], onOpenAssignments }: TodayAgendaProps) {
-  const [selectedDate, setSelectedDate] = useState(() => atNoon(new Date()));
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const refresh = () => { if (!document.hidden) setNow(new Date()); }; const timer = window.setInterval(refresh, 30000); document.addEventListener('visibilitychange', refresh); return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); }; }, []);
+  const now = useMinuteClock();
+  // No explicit selection means follow the local day, including after a long sleep.
+  const [browsedDate, setBrowsedDate] = useState<Date>();
+  const selectedTime = (browsedDate ?? atNoon(now)).getTime();
+  const selectedDate = useMemo(() => new Date(selectedTime), [selectedTime]);
   const dateStripRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const slideFrom = useRef(0);
   const dateStripTimerRef = useRef<number | undefined>(undefined);
   const centerDateStripRef = useRef(true);
   const userScrolling = useRef(false);
   const position = academicPositionForDate(selectedDate, calendar);
   const dayCourses = useMemo(() => coursesForAcademicDate(courses, calendar, selectedDate), [calendar, courses, selectedDate]);
   const dateStrip = useMemo(() => buildDateStrip(calendar.weekOneStartsOn, selectedDate), [calendar.weekOneStartsOn, selectedDate]);
-  const isToday = sameLocalDate(selectedDate, new Date());
+  const isToday = sameLocalDate(selectedDate, now);
 
-  const goToDate = (date: Date, centerDateStrip = true) => {
+  const goToDate = (date: Date, source: "select" | "scroll" | "swipe" = "select") => {
     if (dateStripTimerRef.current !== undefined) window.clearTimeout(dateStripTimerRef.current);
     userScrolling.current = false;
-    centerDateStripRef.current = centerDateStrip;
-    if (!sameLocalDate(date, selectedDate)) setSelectedDate(atNoon(date));
+    if (!sameLocalDate(date, selectedDate)) {
+      centerDateStripRef.current = source !== "scroll";
+      // A swipe already moved the real page under the finger.
+      slideFrom.current = source === "swipe" ? 0 : date > selectedDate ? 18 : -18;
+    }
+    setBrowsedDate(sameLocalDate(date, now) ? undefined : atNoon(date));
   };
 
   useLayoutEffect(() => {
+    if (slideFrom.current && !reducedMotion()) {
+      sectionRef.current?.querySelector(".day-pager-page:not([inert]) .today-agenda-list")?.animate([
+        { transform: `translateX(${slideFrom.current}px)`, opacity: .45 },
+        { transform: "translateX(0)", opacity: 1 },
+      ], { duration: 250, easing: "cubic-bezier(.2,.75,.25,1)" });
+    }
+    slideFrom.current = 0;
     if (!centerDateStripRef.current) { centerDateStripRef.current = true; return; }
     const strip = dateStripRef.current;
     const active = strip?.querySelector<HTMLElement>('[aria-current="date"]');
@@ -79,52 +96,155 @@ export function TodayAgenda({ courses, preset, calendar, onSelect, onCreate, onO
         if (next < distance) { closest = button; distance = next; }
       });
       const timestamp = Number(closest?.dataset.dateTime);
-      if (Number.isFinite(timestamp)) goToDate(new Date(timestamp), false);
+      if (Number.isFinite(timestamp)) goToDate(new Date(timestamp), "scroll");
     }, 160);
   };
 
+  const inTerm = position.week >= MIN_ACADEMIC_WEEK && position.week <= MAX_ACADEMIC_WEEK;
+  const courseCount = dayCourses.filter(course => course.status !== "cancelled").length;
+  const selectedKey = localDateKey(selectedDate);
+  const examCount = exams.filter(exam => exam.date === selectedKey).length;
+
   const renderDay = (date: Date) => {
-    const coursesOnDate = coursesForAcademicDate(courses, calendar, date);
+    const key = localDateKey(date);
     const dayPosition = academicPositionForDate(date, calendar);
-    const dayExams = exams.filter(exam => exam.date === localDateKey(date)).sort((a,b) => a.startTime.localeCompare(b.startTime));
+    const dayInTerm = dayPosition.week >= MIN_ACADEMIC_WEEK && dayPosition.week <= MAX_ACADEMIC_WEEK;
+    const items: AgendaItem[] = coursesForAcademicDate(courses, calendar, date).map(course => {
+      const start = preset.periods.find(period => period.index === course.startPeriod)?.start;
+      const end = preset.periods.find(period => period.index === course.endPeriod)?.end;
+      const state = agendaCourseState(course, preset, date, now);
+      const change = state === "cancelled"
+        ? course.occurrence?.kind === "move" ? "本次已调走" : "本次停课"
+        : course.occurrence ? "本次调课" : undefined;
+      const period = course.startPeriod === course.endPeriod
+        ? `第 ${course.startPeriod} 节`
+        : `第 ${course.startPeriod}–${course.endPeriod} 节`;
+      return {
+        id: `course-${course.id}`, title: course.title, color: course.color, start, end,
+        state, status: state === "cancelled" ? change : stateLabels[state],
+        detail: [state !== "cancelled" && change, period, alternatingWeekLabel(course.weeks)].filter(Boolean).join(" · "),
+        place: course.location || "教室待定", teacher: course.teacher,
+        open: () => onSelect(course, date),
+      };
+    });
+    for (const exam of exams) {
+      if (exam.date !== key) continue;
+      const state = now >= examEnd(exam) ? "finished" : now >= examStart(exam) ? "active"
+        : sameLocalDate(date, now) ? "upcoming" : "scheduled";
+      items.push({
+        id: `exam-${exam.id}`, title: exam.title, color: "amber", start: exam.startTime, end: exam.endTime,
+        state, status: examState(exam, now), detail: state === "finished" || state === "scheduled" ? "考试" : "",
+        place: `${exam.location || "考场待定"}${exam.seat ? ` · 座位 ${exam.seat}` : ""}`,
+        open: () => onEditExam?.(exam),
+      });
+    }
+    // Presets and exams use local HH:mm. Keep untimed records in their original period order.
+    items.sort((left, right) => (left.start ?? "99:99").localeCompare(right.start ?? "99:99"));
+    const current = items.find(item => item.state === "active") ?? items.find(item => item.state === "upcoming");
+
     return <div className="today-agenda-list">
-      {onOpenAssignments && <DueAssignments tasks={assignments} date={localDateKey(date)} onOpen={onOpenAssignments} />}
-      {(dayExams.length > 0 || coursesOnDate.length > 0) && <div className="agenda-section-heading"><span>当天安排</span><span>{coursesOnDate.filter(course => course.status !== "cancelled").length} 门课程{dayExams.length ? ` · ${dayExams.length} 场考试` : ""}</span></div>}
-      {dayExams.map(exam => <button className="agenda-course color-amber" key={exam.id} onClick={() => onEditExam?.(exam)}><span className="agenda-time"><strong>{exam.startTime}</strong><small>{exam.endTime}</small></span><i className="agenda-line" /><span className="agenda-course-copy"><small>考试 · {examState(exam, now)}</small><strong>{exam.title}</strong><span><Icon name="location" />{exam.location || '考场待定'}{exam.seat ? ` · 座位 ${exam.seat}` : ''}</span></span><Icon name="chevron-right" /></button>)}
-      {coursesOnDate.length ? coursesOnDate.map((course) => {
-        const start = preset.periods.find((period) => period.index === course.startPeriod)?.start ?? `第${course.startPeriod}节`;
-        const end = preset.periods.find((period) => period.index === course.endPeriod)?.end ?? `第${course.endPeriod}节`;
-        const state = agendaCourseState(course, preset, date);
-        const pattern = alternatingWeekLabel(course.weeks);
-        return <button className={`agenda-course color-${course.color} state-${state}`} key={course.id} onClick={() => onSelect(course, date)}>
-          <span className="agenda-time"><strong>{start}</strong><small>{end}</small></span><i className="agenda-line" />
-          <span className="agenda-course-copy"><small>{state === "cancelled" ? (course.occurrence?.kind === "move" ? "本次已调走" : "本次停课") : course.occurrence ? "本次调课" : stateLabels[state]} · 第 {course.startPeriod}–{course.endPeriod} 节{pattern ? ` · ${pattern}` : ""}</small><strong>{course.title}</strong><span><Icon name="location" />{course.location || "教室待定"}</span>{course.teacher && <span><Icon name="person" />{course.teacher}</span>}</span>
-          <Icon name="chevron-right" />
-        </button>;
-      }) : !dayExams.length && <div className="today-empty"><span><Icon name="today" /></span><h3>{dayPosition.week < 1 || dayPosition.week > 30 ? "不在当前学期" : "这一天没有课程"}</h3><p>留一点时间，给课表之外的生活。</p><button className="primary-button" onClick={() => onCreate(dayPosition.day, 1)}><Icon name="plus" />添加课程</button></div>}
+      {onOpenAssignments && <DueAssignments tasks={assignments} date={key} onOpen={onOpenAssignments} />}
+      {items.length ? (
+        <div className="agenda-timeline" aria-label={`${formatLongDate(date)}当天安排`} role="group">
+          {items.map(item => {
+            const next = item === current && item.state === "upcoming";
+            const status = next && item.start ? nextLabel(item.start, now) : item.status;
+            return <button key={item.id} className={`agenda-course color-${item.color} state-${item.state}`}
+              data-current={item === current || undefined} onClick={item.open}>
+              <i className="agenda-line" aria-hidden="true" />
+              <span className="agenda-course-copy">
+                <strong>{item.title}</strong>
+                <small>{[status, item.detail || (next ? "考试" : "")].filter(Boolean).join(" · ")}</small>
+                <span className="agenda-place"><Icon name="location" />{item.place}
+                  {item.teacher && <span><Icon name="person" />{item.teacher}</span>}
+                </span>
+              </span>
+              <span className="agenda-time"><strong>{item.start || "待定"}</strong><small>{item.end}</small></span>
+              <Icon name="chevron-right" />
+            </button>;
+          })}
+        </div>
+      ) : (
+        <div className="today-empty">
+          <span><Icon name="today" /></span>
+          <h3>{dayInTerm ? "这一天没有课程" : "不在当前学期"}</h3>
+          <p>留一点时间，给课表之外的生活。</p>
+          <button className="primary-button" onClick={() => onCreate(dayPosition.day, 1, dayInTerm ? dayPosition.week : undefined)}>
+            <Icon name="plus" />添加课程
+          </button>
+        </div>
+      )}
+      <div className="today-swipe-hint"><Icon name="chevron-left" />左右滑动切换日期<Icon name="chevron-right" /></div>
     </div>;
   };
 
-  return <section className="today-panel page-surface agenda-glass-view">
+  return <section ref={sectionRef} className="today-panel page-surface agenda-glass-view native-agenda" aria-label="每日安排">
     <header className="today-hero">
-      <div><span className="eyebrow">{isToday ? "今天的安排" : "每日安排"}</span><h2 className="today-date-title">{selectedDate.getMonth() + 1} 月 {selectedDate.getDate()} 日<span>{weekNames[selectedDate.getDay()]}</span></h2><p>{position.week >= 1 && position.week <= 30 ? `第 ${position.week} 周 · ${position.week % 2 ? "单周" : "双周"}${dayCourses.some(course => course.status === "cancelled") ? " · 含停课／调走记录" : ""}` : "当前日期不在本学期内"}</p></div>
-      <div className="today-hero-actions">
-        {onOpenExams && <button className="soft-button" onClick={onOpenExams}>考试中心</button>}
-        {!isToday && <button className="soft-button" onClick={() => goToDate(new Date())}>回到今天</button>}
-        {position.week >= 1 && position.week <= 30 && <button className="soft-button" onClick={() => onOpenWeek(position.week)}>周课表<Icon name="arrow-right" /></button>}
+      <h2 className="today-date-title" aria-live="polite" aria-atomic="true"
+        aria-label={`${formatLongDate(selectedDate)}，${courseCount} 门课程${examCount ? `，${examCount} 场考试` : ""}`}>
+        <span key={selectedKey}><strong>{courseCount}</strong> 门课程</span>
+        {examCount > 0 && <span><strong>{examCount}</strong> 场考试</span>}
+      </h2>
+      <div className="agenda-context">
+        <span>{inTerm ? `第 ${position.week} 周 · ${position.week % 2 ? "单周" : "双周"}` : "学期外"}</span>
+        {!isToday
+          ? <button className="soft-button" onClick={() => goToDate(now)}>回到今天</button>
+          : inTerm && <button className="soft-button" onClick={() => onOpenWeek(position.week)}>周课表<Icon name="chevron-right" /></button>}
       </div>
     </header>
-    <div ref={dateStripRef} className="date-strip" aria-label="可左右滑动的日期选择" onScroll={selectCenteredDate}
-      onPointerDown={() => { userScrolling.current = true; }} onWheel={() => { userScrolling.current = true; }}>
-      {dateStrip.map((date) => {
-        const active = sameLocalDate(date, selectedDate), today = sameLocalDate(date, new Date());
-        return <button key={dateKey(date)} data-date-time={date.getTime()} aria-current={active ? "date" : undefined} aria-label={formatLongDate(date)}
-          className={`${active ? "active" : ""} ${today ? "today" : ""}`} onClick={() => goToDate(date)}><span>{date.getDate() === 1 ? `${date.getMonth() + 1}月` : weekNames[date.getDay()].slice(1)}</span><strong>{date.getDate()}</strong><i /></button>;
-      })}
+    <div className="agenda-date-picker">
+      <div ref={dateStripRef} className="date-strip" aria-label="可左右滑动的日期选择" onScroll={selectCenteredDate}
+        onPointerDown={() => { userScrolling.current = true; }} onWheel={() => { userScrolling.current = true; }}
+        onKeyDown={event => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const target = addDays(selectedDate, event.key === "ArrowLeft" ? -1 : 1);
+          goToDate(target);
+          event.currentTarget.querySelector<HTMLButtonElement>(`[data-date-time="${target.getTime()}"]`)?.focus({ preventScroll: true });
+        }}>
+        {dateStrip.map(date => {
+          const active = sameLocalDate(date, selectedDate), today = sameLocalDate(date, now);
+          return <button key={dateKey(date)} data-date-time={date.getTime()} tabIndex={active ? 0 : -1}
+            aria-current={active ? "date" : undefined} aria-label={formatLongDate(date)}
+            className={`${active ? "active" : ""} ${today ? "today" : ""}`} onClick={() => goToDate(date)}>
+            <span>{date.getDate() === 1 ? `${date.getMonth() + 1}月` : weekNames[date.getDay()].slice(1)}</span>
+            <strong>{date.getDate()}</strong><i />
+          </button>;
+        })}
+      </div>
     </div>
-    <SwipePager pageKey={dateKey(selectedDate)} pages={[renderDay(addDays(selectedDate,-1)),renderDay(selectedDate),renderDay(addDays(selectedDate,1))]} onPage={(delta) => goToDate(addDays(selectedDate,delta))} />
-    <div className="today-swipe-hint"><Icon name="chevron-left" />左右滑动日期或课程区域<Icon name="chevron-right" /></div>
+    <div className="agenda-section-heading">
+      <span>{isToday ? "今天的安排" : `${selectedDate.getMonth() + 1} 月 ${selectedDate.getDate()} 日 · ${weekNames[selectedDate.getDay()]}`}</span>
+      <div className="today-hero-actions">
+        {!isToday && inTerm && <button className="soft-button" onClick={() => onOpenWeek(position.week)}>周课表</button>}
+        {onOpenAssignments && <button className="soft-button" onClick={onOpenAssignments}><Icon name="book" />作业</button>}
+        {onOpenExams && <button className="soft-button" onClick={onOpenExams}><Icon name="exam" />考试中心</button>}
+      </div>
+    </div>
+    <SwipePager pageKey={dateKey(selectedDate)} pages={[renderDay(addDays(selectedDate,-1)),renderDay(selectedDate),renderDay(addDays(selectedDate,1))]} onPage={(delta) => goToDate(addDays(selectedDate,delta), "swipe")} />
   </section>;
+}
+
+interface AgendaItem {
+  id: string;
+  title: string;
+  color: CourseMeeting["color"];
+  start?: string;
+  end?: string;
+  state: AgendaCourseState;
+  status?: string;
+  detail: string;
+  place: string;
+  teacher?: string;
+  open: () => void;
+}
+
+function nextLabel(time: string, now: Date) {
+  const [hours, minutes] = time.split(":").map(Number);
+  const remaining = (hours - now.getHours()) * 60 + minutes - now.getMinutes();
+  if (remaining <= 0 || !Number.isFinite(remaining)) return "下一项";
+  const h = Math.floor(remaining / 60), m = remaining % 60;
+  return `${h ? `${h} 小时` : ""}${m ? ` ${m} 分钟` : ""}后开始`.trim();
 }
 
 function addDays(date: Date, amount: number): Date {
@@ -133,7 +253,7 @@ function addDays(date: Date, amount: number): Date {
   return result;
 }
 function buildDateStrip(weekOneStartsOn: Date, selectedDate: Date): Date[] {
-  const termStart = addDays(weekOneStartsOn,-14), termEnd = addDays(weekOneStartsOn,30 * 7 + 13), selected = atNoon(selectedDate);
+  const termStart = addDays(weekOneStartsOn,-14), termEnd = addDays(weekOneStartsOn,MAX_ACADEMIC_WEEK * 7 + 13), selected = atNoon(selectedDate);
   const outside = selected < addDays(termStart,-60) || selected > addDays(termEnd,60);
   const start = outside ? addDays(selected,-31) : selected < termStart ? addDays(selected,-14) : termStart;
   const end = outside ? addDays(selected,31) : selected > termEnd ? addDays(selected,14) : termEnd;

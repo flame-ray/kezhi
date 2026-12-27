@@ -12,12 +12,38 @@
   --outline:#ffffff15; --outline-strong:#9a9aa5; --lens-fill:#22232d99; --lens-edge:#ffffff29; --lens-glint:#ffffff32;
   --lens-shadow:0 8px 28px #0002,0 1px 3px #0002,inset 0 1px 1px var(--lens-glint),inset 0 -1px 1px #0002; --content-fill:#1c1c20ba;
 }
+/* Stringers Native palette. Use a deeper amber for small labels against light glass. */
+:root[data-palette="amber"] {
+  --canvas:#f6f6f4; --surface-soft:#ecece9; --surface-high:#e6e6e2;
+  --text:#111113; --muted:#64646a; --primary:#915c12; --primary-dark:#764807; --on-primary:#fff;
+  --primary-container:#fbebcd; --on-primary-container:#77480b;
+  --outline:#28282514; --lens-fill:#ffffffb8; --lens-edge:#ffffffed; --lens-glint:#fff;
+  --lens-shadow:0 8px 25px #2727240a,0 2px 4px #27272404,inset 0 1px 0 var(--lens-glint);
+  --content-fill:#ffffffb8; --mist:#dce5eb; --sunlight:#f2c97a3b;
+  --action:#f2c97a; --action-ink:#211807;
+}
+:root[data-palette="amber"][data-theme="dark"] {
+  --canvas:#0b0b0d; --surface:#1c1c20; --surface-soft:#2a2a2e; --surface-high:#353539;
+  --text:#f5f5f7; --muted:#adadb5; --primary:#e9b45c; --primary-dark:#f3cb84; --on-primary:#241804;
+  --primary-container:#49351b; --on-primary-container:#f3cb84;
+  --outline:#ffffff16; --lens-fill:#2c2c3099; --lens-edge:#ffffff2e; --lens-glint:#ffffff22;
+  --content-fill:#222226bf; --mist:#141a20; --sunlight:#e9b45c15;
+}
 :root body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; -webkit-font-smoothing:antialiased; }
 :root[data-theme] .app-shell { position:relative; isolation:isolate; background:radial-gradient(ellipse at 14% 0%,#96b5db16,transparent 55%),var(--canvas); }
+:root[data-palette="amber"]:not([data-background="custom"]) .app-shell {
+  background:radial-gradient(ellipse 72% 29% at 95% 0%,var(--sunlight),transparent),
+    linear-gradient(180deg,var(--mist),transparent 36%),var(--canvas);
+}
 /* Outranks the old themed shell; solid mode must not hide the selected wallpaper. */
 :root[data-theme][data-background="custom"] .app-shell { background:transparent; }
 :root[data-background="custom"] :is(.main-area,.topbar,.page-transition,.view-stage,.workspace) { background:transparent; }
 :root[data-background="custom"] { --content-fill:rgb(var(--surface-rgb) / var(--background-surface-opacity,.58)); }
+/* Protect text on mixed photographs while preserving the stored transparency choice. */
+:root[data-background="custom"]:where([data-theme="light"][data-background-dark="true"]),
+:root[data-background="custom"]:where([data-theme="dark"][data-background-bright="true"]) {
+  --content-fill:rgb(var(--surface-rgb) / max(.72,var(--background-surface-opacity,.58)));
+}
 :root .topbar { padding:28px 28px 18px; gap:16px; }
 :root .breadcrumb { color:var(--muted); font-size:12px; font-weight:500; letter-spacing:.015em; margin-bottom:6px; }
 :root .title-row h1 { font-size:32px; font-weight:700; letter-spacing:-.045em; }
@@ -41,6 +67,11 @@
   background-image:linear-gradient(150deg,#ffffff35,transparent 60%); border:1px solid var(--lens-edge); box-shadow:inset 0 1px 0 #ffffff36,0 2px 4px #00000004;
 }
 :root[data-appearance="glass"] .primary-button { background-color:var(--primary); color:var(--on-primary); }
+:root[data-palette="amber"] .primary-button:not(:disabled) { background-color:var(--action); color:var(--action-ink); border-radius:999px; }
+:root[data-palette="amber"] .dialog-footer .primary-button { min-height:48px; }
+:root[data-palette="amber"][data-appearance="glass"] :is(.calendar-panel,.today-panel,.detail-panel) {
+  border-color:var(--lens-edge); border-radius:26px; box-shadow:var(--lens-shadow); background:var(--content-fill);
+}
 :root[data-appearance="glass"] .material-dialog { --lens-fill:rgb(var(--surface-rgb) / .87); --lens-blur:32px; border-radius:30px; }
 :root .material-backdrop { background:#060b1529; -webkit-backdrop-filter:none; backdrop-filter:none; }
 :root .dialog-header { border-bottom:0; padding:22px 24px 16px; }
@@ -56,7 +87,7 @@
 :root .calendar-toolbar .week-date strong { font-size:14px; font-weight:600; }
 :root .calendar-toolbar .week-date span { display:none; }
 :root .calendar-toolbar .today-button { background:transparent; border:0; box-shadow:none; border-radius:18px; color:var(--primary); }
-:root .calendar-toolbar .icon-button { width:36px; height:40px; }
+:root .calendar-toolbar .icon-button { width:44px; height:44px; }
 :root .calendar-toolbar .preset-button { background:transparent; border:0; box-shadow:none; color:var(--muted); }
 
 :root :is(.calendar-panel,.today-panel,.agenda-glass-view,.detail-panel) { background:var(--content-fill); border:1px solid var(--outline); border-radius:24px; box-shadow:none; }
@@ -65,7 +96,7 @@
 :root .calendar-glass-view .calendar-cell { background:transparent; border-color:var(--calendar-line); }
 :root .calendar-glass-view .calendar-cell.today-cell { background:color-mix(in srgb,var(--primary) 4%,transparent); }
 :root .calendar-glass-view .day-heading.today { color:var(--primary); background:color-mix(in srgb,var(--primary) 7%,transparent); }
-:root .calendar-glass-view .day-heading.today strong { color:var(--on-primary); background:var(--primary); border-radius:11px; padding:3px 6px; }
+:root .calendar-glass-view .day-heading.today strong { border-radius:11px; padding:3px 4px; }
 :root .calendar-glass-view .course-card { background:var(--course-bg); border:1px solid color-mix(in srgb,var(--course-accent) 12%,transparent); border-radius:12px; color:var(--text); box-shadow:none; overflow:hidden; -webkit-backdrop-filter:none; backdrop-filter:none; }
 :root[data-appearance="glass"] .calendar-glass-view .course-card {
   background:linear-gradient(145deg,#ffffff50,transparent 48%,#ffffff0a),color-mix(in srgb,var(--course-bg) 72%,transparent);
@@ -74,13 +105,12 @@
 :root[data-theme="dark"][data-appearance="glass"] .calendar-glass-view .course-card { background:linear-gradient(145deg,#ffffff0d,transparent 55%),color-mix(in srgb,var(--course-bg) 84%,transparent); }
 :root .calendar-glass-view .course-title { font-weight:600; line-height:1.45; }
 :root .calendar-glass-view .course-card.selected { outline:1.5px solid var(--course-accent); outline-offset:-1.5px; }
-:root .calendar-glass-view .course-card.not-this-week { opacity:.42; }
-:root :is(.calendar-hint,.today-swipe-hint,.agenda-footer) { background:transparent; border-top-color:var(--outline); }
-:root .calendar-hint { min-height:23px; height:23px; font-size:9px; color:var(--muted); padding:0 10px; justify-content:center; }
+:root :is(.calendar-hint,.today-swipe-hint) { background:transparent; border-top-color:var(--outline); }
+:root .calendar-hint { min-height:23px; height:23px; font-size:11px; color:var(--muted); padding:0 10px; justify-content:center; }
 :root .empty-schedule-overlay.empty-schedule-glass { background:rgb(var(--surface-rgb) / .6); border-radius:20px; }
 :root .agenda-glass-view .agenda-course { background:color-mix(in srgb,var(--course-bg) 65%,transparent); border-color:var(--outline); }
 :root[data-appearance="glass"] .agenda-glass-view .agenda-course { background:linear-gradient(140deg,#ffffff28,transparent 55%),color-mix(in srgb,var(--course-bg) 64%,transparent); box-shadow:inset 0 1px 0 var(--lens-glint); }
-:root .grades-page :is(.grade-summary-card,.grade-table-wrap), :root .exams-page .exam-card { border-radius:22px; box-shadow:none; background:var(--content-fill); }
+:root .exams-page .exam-card { border-radius:22px; box-shadow:none; background:var(--content-fill); }
 
 :root .sidebar { padding-top:24px; }
 :root .nav-item { border-radius:18px; font-weight:500; }
@@ -88,6 +118,12 @@
 .sidebar-school svg { width:16px; flex:none; }
 :root[data-appearance="glass"] .navigation-indicator { background:linear-gradient(140deg,#ffffff6b,#ffffff12),color-mix(in srgb,var(--primary) 9%,transparent); border:1px solid var(--lens-edge); box-shadow:inset 0 1px 1px var(--lens-glint),0 3px 9px #22334d08; }
 :root[data-theme="dark"][data-appearance="glass"] .navigation-indicator { background:linear-gradient(145deg,#ffffff20,#ffffff08); }
+:root[data-palette="amber"][data-appearance="glass"] .navigation-indicator { background:var(--surface-soft); border:0; box-shadow:none; }
+:root[data-palette="amber"] .primary-navigation .nav-item { color:var(--text); }
+:root[data-palette="amber"] .primary-navigation .nav-item.active { color:var(--primary); font-weight:600; }
+.palette-switch button { white-space:nowrap; }
+.palette-switch [data-swatch] { flex:none; width:12px; height:12px; border-radius:50%; background:#0878f9; }
+.palette-switch [data-swatch="amber"] { background:#e9b45c; }
 
 :root .schedule-tools-dialog { width:min(460px,calc(100vw - 32px)); }
 .schedule-tools-list { overflow-y:auto; padding:0 14px 18px; }
@@ -122,9 +158,11 @@
 :root[data-background="custom"] .topbar::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(rgb(var(--surface-rgb) / .68),rgb(var(--surface-rgb) / .1)); pointer-events:none; }
 :root[data-background="custom"] .topbar { position:relative; isolation:isolate; }
 
-@media (max-width:1100px) and (min-width:761px) {
-  :root .calendar-toolbar .preset-button :is(span,svg:last-child) { display:none; }
+@media (max-width:1280px) {
   :root .sidebar-school { display:none; }
+}
+@media (max-width:1100px) {
+  :root .calendar-toolbar .preset-button :is(span,svg:last-child:not(:only-child)) { display:none; }
 }
 @media (max-width:760px) {
   :root[data-theme] .app-shell { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
@@ -132,13 +170,12 @@
   :root .title-row h1 { font-size:30px; }
   :root .breadcrumb { font-size:11px; margin-bottom:4px; }
   :root .top-actions { gap:0; }
-  :root .top-actions .icon-button { width:38px; height:38px; min-height:38px; }
+  :root .top-actions .icon-button { width:44px; height:44px; min-height:44px; }
   :root .calendar-toolbar { margin:0 12px 12px; padding:2px 4px; border-radius:24px; }
   :root .calendar-toolbar .week-date strong { font-size:13px; }
-  :root .calendar-toolbar .week-control .icon-button { width:30px; }
-  :root .calendar-toolbar .today-button { padding-inline:6px; font-size:11px; }
-  :root .calendar-toolbar .preset-button { width:40px; padding:0; }
-  :root .calendar-toolbar .preset-button :is(span,svg:last-child) { display:none; }
+  :root .calendar-toolbar .week-control .icon-button { width:clamp(34px,11.4vw,44px); }
+  :root .calendar-toolbar .today-button { min-width:40px; padding-inline:4px; font-size:12px; }
+  :root .calendar-toolbar .preset-button { width:44px; padding:0; }
   :root .workspace { padding-inline:10px; }
   :root .calendar-panel { border-radius:22px; }
   :root .calendar-glass-view .calendar-grid { grid-template-columns:38px repeat(7,minmax(0,1fr)); }
@@ -146,28 +183,26 @@
   :root .calendar-glass-view .course-title { font-size:11px; letter-spacing:-.025em; }
   :root .calendar-glass-view .course-meta { font-size:9px; }
   :root .calendar-glass-view .period-label { padding-inline:2px; font-size:10px; }
-  :root .calendar-glass-view .period-label small { font-size:8px; }
   :root .empty-schedule-overlay.empty-schedule-glass { left:38px; }
   :root[data-theme] .sidebar { left:50%; right:auto; transform:translateX(-50%); bottom:calc(10px + env(safe-area-inset-bottom)); width:min(350px,calc(100% - 36px)); padding:5px; border-radius:32px; }
-  :root .sidebar-school { display:none; }
   :root .primary-navigation { grid-template-columns:repeat(4,minmax(0,1fr)); height:54px; }
   :root .primary-navigation .nav-item { height:54px; min-height:54px; border:0; border-radius:28px; gap:3px; background:transparent; box-shadow:none; font-size:10px; padding:4px 2px; }
-  :root .primary-navigation .nav-item svg { width:23px; height:23px; stroke-width:1.7; }
+  :root .primary-navigation .nav-item svg { width:24px; height:24px; stroke-width:1.7; }
   :root .navigation-indicator { height:54px; top:0; border-radius:28px; }
   :root .material-dialog { border-radius:28px 28px 0 0; }
   :root .schedule-tools-dialog { width:100%; }
-  :root .material-snackbar { bottom:calc(88px + env(safe-area-inset-bottom)); }
   :root .dialog-header { padding:18px 20px 12px; }
 }
 @media (max-width:360px) {
   :root .topbar { padding-inline:16px; }
-  :root .calendar-glass-view .course-title { font-size:10px; }
-  :root .calendar-glass-view .course-meta { font-size:8px; }
+  :root .calendar-toolbar .week-date { padding-inline:2px; }
+  :root .palette-switch button { padding-inline:7px; gap:4px; }
+  :root .calendar-glass-view .course-card { margin-inline:1px; padding-inline:2px; }
   :root .calendar-toolbar { margin-inline:10px; }
 }
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
   :root[data-background="custom"] { --content-fill:var(--surface); }
-  :root[data-background="custom"] :is(.sidebar,.calendar-toolbar,.top-actions,.material-dialog) { background:var(--surface); -webkit-backdrop-filter:none; backdrop-filter:none; }
+  :root[data-appearance][data-background="custom"] :is(.sidebar,.calendar-toolbar,.top-actions,.material-dialog) { background:var(--surface); -webkit-backdrop-filter:none; backdrop-filter:none; }
 }
 @media (forced-colors:active) {
   :root :is(.sidebar,.calendar-toolbar,.top-actions,.material-dialog,.course-card) { background:Canvas; border:1px solid CanvasText; box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none; }

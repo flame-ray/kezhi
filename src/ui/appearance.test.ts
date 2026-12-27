@@ -23,6 +23,21 @@ beforeEach(() => { vi.resetModules(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("appearance preference", () => {
+  it("keeps palette, material and system transparency preferences independent", async () => {
+    const { storage, root, media } = environment("glass");
+    const appearance = await import("./appearance");
+    const cleanup = appearance.initializeAppearance();
+    expect(root.dataset.palette).toBe("amber");
+    expect(appearance.setAppearancePalette("blue")).toBe(true);
+    expect(root.dataset.palette).toBe("blue");
+    expect(appearance.setAppearancePalette("amber")).toBe(true);
+    const contrast = media.get("(prefers-contrast: more)")!;
+    contrast.matches = true;
+    contrast.dispatchEvent(new Event("change"));
+    expect(root.dataset).toMatchObject({ appearance: "solid", materialPreference: "glass", palette: "amber" });
+    expect(storage.get("kezhi.appearance.palette")).toBe("amber");
+    cleanup();
+  });
   it("defaults to glass and ignores invalid saved values", async () => {
     const { root } = environment("unexpected");
     const appearance = await import("./appearance");

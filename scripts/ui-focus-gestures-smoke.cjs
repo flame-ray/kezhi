@@ -127,6 +127,7 @@ const out = 'tmp/focus-211';
     assert.equal(await page.getByRole('dialog').count(),1);
     await move(info,-125,'full');
     await shot('drawer');
+    assert(await sheet.evaluate(el=>getComputedStyle(el).position==='relative' && getComputedStyle(el).overflow==='hidden'),'tint stays clipped to the sheet after the opening animation');
     assert(await sheet.evaluate(el=>parseFloat(getComputedStyle(el,'::before').width)>=el.clientWidth-1),'course tint spans the sheet');
     assert(await sheet.evaluate(el => el.getAnimations().every(a=>a.id!=='course-morph')));
     await page.keyboard.press('Escape');await settle();

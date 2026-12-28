@@ -51,6 +51,7 @@ async function fixture(browser, android) {
   await page.evaluate(async android => {
     const { createElement: h, StrictMode } = (await import('/node_modules/.vite/deps/react.js')).default;
     const { createRoot } = (await import('/node_modules/.vite/deps/react-dom_client.js')).default;
+    const { UpdateNotice } = await import('/src/components/UpdateNotice.tsx');
     const { UpdateDialog } = await import('/src/components/UpdateDialog.tsx');
     const { Presence } = await import('/src/ui/Motion.tsx');
     const apk = { name: 'Kezhi-99.0.0-arm64.apk', size: 400 };
@@ -59,13 +60,21 @@ async function fixture(browser, android) {
     const root = createRoot(mount);
     let key = 0;
     const show = child => root.render(h(StrictMode, null, h(Presence, null, child)));
-    window.mountDialog = (assets = [apk]) => {
+    window.mountDialog = (assets = [apk], mode = 'details') => {
       const release = { version: '99.0.0', notes: '测试说明', publishedAt: '2026-11-10T00:00:00Z', assets };
       const releaseCheck = {
         newRelease: release, available: android, enabled: android, setEnabled: () => {}, checking: false,
         checkNow: async () => release,
       };
-      show(h(UpdateDialog, { key: ++key, releaseCheck, onClose: () => show(null) }));
+      const open = (install = false) => show(h(UpdateDialog, {
+        key: ++key, releaseCheck: mode === 'check' ? {...releaseCheck, newRelease:undefined} : releaseCheck,
+        startImmediately: install, onClose: () => show(null)
+      }));
+      if (mode === 'notice') {
+        show(h('main',{className:'main-area'},h(UpdateNotice, {
+          key: ++key, release, onInstall: () => open(true), onDetails: () => open()
+        })));
+      } else open();
     };
     window.mountDialog();
   }, android);
@@ -84,7 +93,7 @@ async function androidUpdates(browser) {
   };
   const bar = page.getByRole('progressbar');
   assert.equal(await button('前往下载页').count(), 0);
-  await button('下载更新').click();
+  await button('一键更新').click();
   await page.getByText('正在下载更新').waitFor();
   assert.equal(await bar.getAttribute('value'), '25');
   await setProgress({ state: 'downloading', downloaded: 100, total: 0 });
@@ -150,9 +159,39 @@ async function androidUpdates(browser) {
     window.mountDialog([{ name: 'Kezhi-99.0.0.exe', size: 400 }]);
   });
   await page.getByText('此版本暂无适用的 Android 安装包，请稍后重新检查。').waitFor();
-  assert.equal(await button(/^(下载更新|重新下载|安装更新)$/).count(), 0);
+  assert.equal(await button(/^(一键更新|重新下载|安装更新)$/).count(), 0);
   await page.close();
   console.log('PASS missing cache, dismissal during IPC, reopening and releases without an APK');
+}
+
+async function oneTap(browser) {
+  const page = await fixture(browser,true);
+  const calls = cmd => page.evaluate(k=>window.calls.filter(x=>x===k).length,cmd);
+  const notice = () => page.evaluate(()=>window.mountDialog(undefined,'notice'));
+  await notice();
+  await page.getByRole('button',{name:'稍后提醒'}).click();
+  assert.equal(await page.locator('.release-available-banner').count(),0);
+  await notice();
+  await page.getByText('查看更新内容').click();
+  await page.getByRole('button',{name:'一键更新'}).waitFor();
+  assert.equal(await calls('start_app_update'),0);
+  await notice();
+  const banner=page.locator('.release-available-banner');
+  await banner.waitFor();
+  assert(await banner.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await banner.getByText('一键更新').click();
+  await page.getByText('正在下载更新').waitFor();
+  await page.evaluate(value=>{window.allowInstall=true; window.updateState=value;},ready);
+  await page.waitForFunction(()=>window.calls.includes('install_app_update'));
+  assert.equal(await calls('start_app_update'),1);
+  assert.equal(await calls('install_app_update'),1);
+  assert.equal(await calls('plugin:opener|open_url'),0);
+  await page.evaluate(()=>{window.updateState={state:'idle',downloaded:0,total:0}; window.mountDialog(undefined,'check');});
+  await page.getByRole('button',{name:'一键更新'}).click();
+  await page.getByText('正在下载更新').waitFor();
+  assert.equal(await calls('start_app_update'),2);
+  await page.close();
+  console.log('PASS update prompt, dismissal, details, one-tap check/download and single installer launch');
 }
 
 async function windowsUpdates(browser) {
@@ -168,6 +207,7 @@ async function windowsUpdates(browser) {
   const browser = await chromium.launch({ headless: true });
   try {
     await androidUpdates(browser);
+    await oneTap(browser);
     await windowsUpdates(browser);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

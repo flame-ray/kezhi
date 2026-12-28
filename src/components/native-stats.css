@@ -237,3 +237,15 @@
   .stats-segments [data-active="true"], .stats-track i { background:Highlight; color:HighlightText; }
   .stats-glass, .stats-tool { border-color:CanvasText; }
 }
+
+.exam-sync-card { padding:15px 17px; display:grid; gap:10px; }
+.exam-sync-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.exam-sync-heading > div { display:grid; gap:4px; }
+.exam-sync-heading strong { font-size:16px; font-weight:620; }
+.exam-sync-card :is(p,small) { color:var(--muted); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.exam-sync-heading .stats-tool { flex:none; min-height:42px; font-size:14px; }
+.exam-sync-card summary { color:var(--native-accent); font-size:14px; cursor:pointer; padding-block:5px; }
+.exam-sync-card details label { display:flex; gap:8px; align-items:center; font-size:14px; margin-block:9px; }
+.exam-sync-card details label:not(.switch-field) { display:grid; }
+.exam-sync-card input[type="url"] { width:100%; min-width:0; font-size:14px; padding:10px 12px; background:var(--native-well); color:var(--text); border:1px solid var(--native-rim); border-radius:14px; }
+.exam-sync-card .stats-link { font-size:14px; min-height:40px; }

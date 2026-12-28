@@ -58,6 +58,8 @@ class SchoolLoginOpenArgs {
   lateinit var accountId: String
   lateinit var mode: String
   var scheduleUrl: String? = null
+  var academicYear: Int = 0
+  var semester: Int = 0
 }
 
 @InvokeArg
@@ -178,6 +180,11 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       val owner = "${args.schoolId}:${args.accountId}:$host"
       val sameOwner = ownership.getString("owner", null) == owner
       val hosts = if (sameOwner) (ownership.getStringSet("hosts", emptySet()) ?: emptySet()) + host else setOf(host)
+      val exam = args.mode == "exam-page"
+      if (exam && (args.academicYear !in 2000..2099 || args.semester !in 1..2)) {
+        invoke.reject("考试学期信息无效")
+        return@runOnUiThread
+      }
       val page = args.scheduleUrl?.takeIf { it.isNotBlank() }
       if (page != null && !SavedPortalPolicy.isAllowedUrl(page, hosts)) {
         invoke.reject("已保存的课表页与学校连接不匹配，请打开连接重新导入一次")
@@ -203,6 +210,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
           return@begin
         }
         val operation = SavedPortalRefresh(activity, args.url, page, hosts,
+          examTerm = if (exam) ExamTerm(args.academicYear, args.semester) else null,
           readCredential = { loadCredential(args.schoolId, args.accountId) },
           reserveLogin = {
             val preferences = activity.getSharedPreferences("kezhi_portal_login_attempts", Activity.MODE_PRIVATE)
@@ -215,10 +223,12 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
             savedRefresh = null
             openingLogin = false
             if (snapshot != null && url != null) {
-              confirmedPageSnapshot = snapshot
-              confirmedCurrentUrl = url
-              confirmedCookieHeader = readCookies(url)
-              confirmed = true
+              if (!exam) {
+                confirmedPageSnapshot = snapshot
+                confirmedCurrentUrl = url
+                confirmedCookieHeader = readCookies(url)
+                confirmed = true
+              }
               invoke.resolve(JSObject().put("pageSnapshot", snapshot).put("currentUrl", url))
             } else invoke.reject(error ?: "课表刷新未完成，原课表未修改")
           })

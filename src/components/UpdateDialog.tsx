@@ -55,7 +55,7 @@ function DownloadProgress({ progress, downloading, busy, permissionRequired, run
   </>;
 }
 
-export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; releaseCheck?: ReleaseCheckState }) {
+export function UpdateDialog({ onClose, releaseCheck, startImmediately = false }: { onClose: () => void; releaseCheck?: ReleaseCheckState; startImmediately?: boolean }) {
   const [release, setRelease] = useState(releaseCheck?.newRelease);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -78,7 +78,7 @@ export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; r
     onClose();
   }
 
-  async function check() {
+  async function check(install = false) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -87,7 +87,11 @@ export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; r
     setRelease(undefined);
     try {
       const next = await (releaseCheck?.checkNow ?? checkRelease)(controller.signal);
-      if (!controller.signal.aborted) setRelease(next);
+      if (controller.signal.aborted) return;
+      setRelease(next);
+      if (install && android && isNewerVersion(next.version, version) && hasAndroidReleaseAsset(next)) {
+        download.run('start');
+      }
     } catch (cause) {
       if (controller.signal.aborted) return;
       if (typeof cause === 'string') setError(cause);
@@ -113,7 +117,13 @@ export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; r
   const newer = android && release && isNewerVersion(release.version, version);
   const hasApk = newer && hasAndroidReleaseAsset(release);
   const { state } = download.progress;
-  const ready = state === 'ready';
+  const ready = state === 'ready' && (!newer || download.progress.version === release?.version);
+  const autoStart = useRef(startImmediately);
+  useEffect(() => {
+    if (!autoStart.current || exiting || download.busy || download.error || !hasApk) return;
+    autoStart.current = false;
+    if (!download.downloading) download.run(ready ? 'install' : 'start');
+  }, [download, exiting, hasApk, ready]);
   const retry = state === 'error' || state === 'cancelled';
   const disabled = busy || download.downloading || download.busy;
   const feedback = download.error || error || (!busy && releaseCheck?.error);
@@ -122,7 +132,7 @@ export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; r
     <header className="dialog-header">
       <div>
         <span className="eyebrow">官方版本更新</span>
-        <h2 id="update-title">保持课织新鲜</h2>
+        <h2 id="update-title">软件更新</h2>
         <p>当前版本 {version} · 正式更新来自 GitHub</p>
       </div>
       <button className="icon-button" aria-label="关闭更新" onClick={close}><Icon name="close" /></button>
@@ -131,7 +141,7 @@ export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; r
       <div className="update-summary" role="status">
         <Icon name="shield" />
         <strong>{releaseSummary(busy, release)}</strong>
-        <p>仅查询公开版本信息，不上传课表、账号或密码。</p>
+        <p>{android ? '点击一键更新，自动下载并校验安装包，最后由你在系统窗口确认安装。' : '仅查询公开版本信息，不上传课表、账号或密码。'}</p>
       </div>
       {android && <DownloadProgress {...download} />}
       {feedback && <p className="form-error" role="alert">{feedback}</p>}
@@ -159,14 +169,15 @@ export function UpdateDialog({ onClose, releaseCheck }: { onClose: () => void; r
     </div>
     <footer className="dialog-footer">
       {!android && <button className="soft-button" onClick={openPage}>前往下载页</button>}
-      <button className={android ? 'soft-button' : 'primary-button'} disabled={disabled} onClick={check}>
+      <button className={android ? 'soft-button' : 'primary-button'} disabled={disabled} onClick={() => void check()}>
         {busy ? '检查中…' : release ? '重新检查' : '检查更新'}
       </button>
       {android && ready && <button className="primary-button" disabled={disabled} onClick={() => download.run('install')}>
         安装更新
       </button>}
+      {android && !release && !ready && !download.downloading && <button className="primary-button" disabled={disabled} onClick={() => void check(true)}>一键更新</button>}
       {hasApk && !ready && !download.downloading && <button className="primary-button" disabled={disabled} onClick={() => download.run('start')}>
-        {retry ? '重新下载' : '下载更新'}
+        {retry ? '重新下载' : '一键更新'}
       </button>}
     </footer>
   </DialogSurface>;

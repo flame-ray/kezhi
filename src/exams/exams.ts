@@ -11,6 +11,7 @@ export interface ExamRecord {
   note: string;
   reminderMinutes: number[];
   studyTasks?: StudyTask[];
+  schoolRevision?: string;
 }
 
 export const EXAM_REMINDER_CHOICES = [1440, 60, 30, 15] as const;
@@ -41,6 +42,7 @@ export function parseExams(value: unknown): ExamRecord[] {
   return value.map(raw => {
     if (!raw || typeof raw !== 'object' || ['id','title','date','startTime','endTime','location','seat','note'].some(key => typeof raw[key] !== 'string')) throw new Error('考试记录缺少必要字段');
     const exam: ExamRecord = { id: raw.id, title: raw.title, date: raw.date, startTime: raw.startTime, endTime: raw.endTime, location: raw.location, seat: raw.seat, note: raw.note, reminderMinutes: raw.reminderMinutes };
+    if (typeof raw.schoolRevision === "string" && /^[a-z0-9]{1,16}$/.test(raw.schoolRevision) && exam.id.startsWith("school-exam-")) exam.schoolRevision = raw.schoolRevision;
     if (raw.studyTasks !== undefined) exam.studyTasks = parseStudyTasks(raw.studyTasks);
     const error = examError(exam);
     if (error) throw new Error(error);

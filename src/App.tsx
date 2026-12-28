@@ -1,3 +1,5 @@
+import { useSchoolExams } from "./exams/useSchoolExams";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CourseDetails } from "./components/CourseDetails";
 import { ScheduleTools, type ScheduleTool } from './components/ScheduleTools';
@@ -114,7 +116,7 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState<'details' | 'install'>();
   const releaseCheck = useReleaseCheck();
   const [editingExam, setEditingExam] = useState<ExamRecord | 'new'>();
   const [examImportOpen, setExamImportOpen] = useState(false);
@@ -123,8 +125,6 @@ export function App() {
   const [backupOpen, setBackupOpen] = useState(false);
   const assignments = useMemo(() => snapshot.studentLife?.assignments ?? [], [snapshot.studentLife?.assignments]);
   const [toast, setToast] = useState<string | { message: string; undo: () => void }>();
-  const noticedRelease = useRef('');
-  useEffect(() => { if (releaseCheck.newRelease && noticedRelease.current !== releaseCheck.newRelease.version) { noticedRelease.current = releaseCheck.newRelease.version; setToast(`发现课织 ${releaseCheck.newRelease.version}，点击首页版本提示或在设置中查看更新`); } }, [releaseCheck.newRelease]);
   useEffect(() => { if (groups.notice) setToast(groups.notice.text); }, [groups.notice]);
   const [theme, setThemeState] = useState<AppTheme>(initialTheme);
   const setTheme = (value: AppTheme | ((current: AppTheme) => AppTheme)) => {
@@ -146,7 +146,7 @@ export function App() {
   useWidgetNavigation(capabilities.platform === 'android' && storageReady && !editingCourse && !editingGrade && !editingExam && !importOpen && !occurrenceOpen, target => {
     const course = resolveWidgetCourse(target, effectiveCourses, calendar);
     if (!course) { setToast('这堂课已变更或删除，请查看最新课表'); return; }
-    setSettingsOpen(false); setUpdateOpen(false); setCampusTarget(undefined);
+    setSettingsOpen(false); setUpdateOpen(undefined); setCampusTarget(undefined);
     setActivePage('课表'); setWeek(visibleAcademicWeek(dateFromOccurrenceKey(target.date), calendar));
     setSelectedDate(target.date); setSelectedId(course.id);
   });
@@ -165,6 +165,12 @@ export function App() {
   } = useSchoolSync({
     snapshotRef, setSnapshot, storageReady, importOpen, today, setToast,
     onNeedConnection: () => setImportOpen(true), onSyncError: () => setLifeOpen('updates'),
+  });
+
+  const examSync = useSchoolExams({
+    snapshotRef, setSnapshot, ready: storageReady, today, autoScheduleRefresh,
+    blocked: syncing || importOpen || !!editingExam || examImportOpen || !!updateOpen,
+    onConnect: () => setImportOpen(true), notify: setToast,
   });
 
   const currentAcademicWeek = visibleAcademicWeek(today, calendar);
@@ -465,7 +471,8 @@ export function App() {
           </div>
         </header>
 
-        {releaseCheck.newRelease && <button className="release-available-banner soft-button" onClick={() => setUpdateOpen(true)}><Icon name="download" />课织 {releaseCheck.newRelease.version} 可更新 · 查看说明</button>}
+        {releaseCheck.newRelease && <UpdateNotice release={releaseCheck.newRelease}
+          onDetails={() => setUpdateOpen('details')} onInstall={capabilities.platform === 'android' ? () => setUpdateOpen('install') : undefined} />}
 
         {schedulePage && syncing && <p className="refresh-progress life-note" role="status">{syncStage}</p>}
 
@@ -524,7 +531,7 @@ export function App() {
             </div>
           </div>
         ) : activePage === "考试" ? (
-          <ExamsPage exams={exams} onImport={()=>setExamImportOpen(true)} onToast={setToast} onEdit={exam => setEditingExam(exam ?? 'new')} onBack={() => setActivePage('今天')} onSettings={() => setSettingsOpen(true)} deleted={deletedExam} onUndo={() => {
+          <ExamsPage examSync={examSync} exams={exams} onImport={()=>setExamImportOpen(true)} onToast={setToast} onEdit={exam => setEditingExam(exam ?? 'new')} onBack={() => setActivePage('今天')} onSettings={() => setSettingsOpen(true)} deleted={deletedExam} onUndo={() => {
             if (!deletedExam) return;
             try { const next = parseExams([...exams.filter(item => item.id !== deletedExam.id), deletedExam]); setSnapshot(current => ({ ...current, exams: next })); setDeletedExam(undefined); setToast('已恢复考试'); } catch (error) { setToast(String(error)); }
           }} />
@@ -550,7 +557,7 @@ export function App() {
           onPinWidget={capabilities.platform === 'android' ? courseWidget.pin : undefined}
           widgetStatus={courseWidget.status}
           onRefreshWidget={capabilities.platform === 'android' ? courseWidget.refresh : undefined}
-          onCheckUpdate={() => setUpdateOpen(true)}
+          onCheckUpdate={() => setUpdateOpen('details')}
           onOpenExams={() => { setSettingsOpen(false); setSelectedId(undefined); setActivePage('考试'); }}
           onOpenChanges={() => setChangesOpen(true)}
           onOpenBackup={() => setBackupOpen(true)}
@@ -566,7 +573,7 @@ export function App() {
       )}
       </Presence>
 
-      <Presence>{updateOpen && <UpdateDialog releaseCheck={releaseCheck} onClose={() => setUpdateOpen(false)} />}</Presence>
+      <Presence>{updateOpen && <UpdateDialog releaseCheck={releaseCheck} startImmediately={updateOpen === 'install'} onClose={() => setUpdateOpen(undefined)} />}</Presence>
       <Presence>{lifeOpen === 'departure' && <DepartureDialog courses={effectiveCourses} preset={preset} calendar={calendar} tasks={assignments} schoolId={snapshot.schoolId} onClose={() => setLifeOpen(undefined)} onAssignments={() => setLifeOpen('assignments')} onLocation={course => {
         if (snapshot.schoolId === 'ndnu') openCourseLocation(course);
         else setToast(`当前学校地图尚未收录 · 教室：${course.location}`);

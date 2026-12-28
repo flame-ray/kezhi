@@ -29,6 +29,8 @@ pub(crate) struct RefreshRequest<'a> {
     pub(crate) account_id: &'a str,
     pub(crate) mode: &'a str,
     pub(crate) schedule_url: Option<&'a str>,
+    pub(crate) academic_year: u16,
+    pub(crate) semester: u8,
 }
 
 #[derive(Deserialize)]

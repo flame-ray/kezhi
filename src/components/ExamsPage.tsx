@@ -1,3 +1,4 @@
+import type { SchoolExamSync } from "../exams/useSchoolExams";
 import { useMemo, useState } from 'react';
 import { useMinuteClock } from '../ui/useMinuteClock';
 import { examEnd, examStart, examState, filterExams, type ExamFilter, type ExamRecord } from '../exams/exams';
@@ -24,7 +25,7 @@ function ExamRow({ exam, current, now, onEdit }: {
       <time className="stats-date" dateTime={exam.date}>{day.getDate()}<small>周{'日一二三四五六'[day.getDay()]}</small></time>
       <span className="stats-copy">
         <span className="stats-subject"><strong>{exam.title}</strong><span>{examState(exam, now)}</span></span>
-        <span className="stats-time">{exam.startTime}–{exam.endTime}</span>
+        <span className="stats-time">{exam.startTime}–{exam.endTime}{exam.schoolRevision && ' · 教务'}</span>
         <span>{exam.location || '考场待定'}{exam.seat ? ` · ${exam.seat} 号座位` : ''}</span>
         {exam.note && <span className="stats-memo">{exam.note}</span>}
         {progress.total > 0 && (
@@ -41,8 +42,30 @@ function ExamRow({ exam, current, now, onEdit }: {
   );
 }
 
-export function ExamsPage({ exams, onEdit, onBack, onSettings, deleted, onUndo, onImport, onToast }: {
-  exams: ExamRecord[]; onEdit: (exam?: ExamRecord) => void; onBack: () => void; onSettings: () => void; deleted?: ExamRecord; onUndo: () => void;
+function ExamSyncCard({ sync }: { sync: SchoolExamSync }) {
+  const [input,setInput] = useState(sync.url);
+  const linked = Boolean(sync.scope);
+  return <section className="stats-glass exam-sync-card" aria-label="教务考试同步">
+    <div className="exam-sync-heading">
+      <div><strong>教务考试</strong><small>{linked ? sync.enabled ? '每天自动检查' : '手动检查' : '连接学校后读取考试安排'}</small></div>
+      <button type="button" className="stats-tool stats-primary" disabled={sync.blocked || sync.busy} onClick={()=>sync.run()}>
+        <Icon name="refresh" />{sync.busy ? '同步中' : linked ? '同步考试' : '连接学校'}
+      </button>
+    </div>
+    {sync.status && <p role="status">{sync.status}</p>}
+    {linked && <details>
+      <summary>同步设置</summary>
+      <label className="switch-field"><input type="checkbox" checked={sync.enabled} disabled={sync.busy} onChange={e=>sync.toggle(e.target.checked)} /><span>每天自动同步考试</span></label>
+      <p>在应用打开时使用本机保存的学校连接。只读取本学期考试，保留手动添加的记录。</p>
+      <label>考试页网址（可选）<input type="url" autoComplete="off" value={input} maxLength={1900}
+        onChange={e=>setInput(e.target.value)} placeholder="留空自动查找考试安排" /></label>
+      <button type="button" className="stats-link" disabled={sync.blocked || sync.busy} onClick={()=>sync.run(input)}>保存并同步</button>
+    </details>}
+  </section>;
+}
+
+export function ExamsPage({ examSync, exams, onEdit, onBack, onSettings, deleted, onUndo, onImport, onToast }: {
+  examSync?: SchoolExamSync; exams: ExamRecord[]; onEdit: (exam?: ExamRecord) => void; onBack: () => void; onSettings: () => void; deleted?: ExamRecord; onUndo: () => void;
   onImport: () => void; onToast: (message: string) => void;
 }) {
   const [filter, setFilter] = useState<ExamFilter>('upcoming');
@@ -93,6 +116,7 @@ export function ExamsPage({ exams, onEdit, onBack, onSettings, deleted, onUndo, 
                 </>
               )}
             </header>
+            {examSync?.available && <ExamSyncCard key={examSync.scope} sync={examSync} />}
             {deleted && (
               <div className="stats-glass stats-undo" role="status">
                 <span>已删除「{deleted.title}」</span>

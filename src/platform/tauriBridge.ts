@@ -69,6 +69,10 @@ export function fetchSchoolSchedule(request: ScheduleFetchRequest): Promise<Sche
 }
 
 /** Reopen the stored page and log in natively when needed; never returns passwords or cached snapshots. */
+export function fetchSchoolExams(request: ScheduleFetchRequest, examUrl?: string) {
+  return invoke<PortalPageSnapshot & { state: 'ready' | 'empty' }>('refresh_school_exams', { request, examUrl: examUrl ?? null });
+}
+
 export function refreshSavedSchoolPage(request: SchoolLoginRequest): Promise<PortalPageSnapshot> {
   return invoke<PortalPageSnapshot>('refresh_saved_school_page', { request });
 }

@@ -356,6 +356,50 @@ fn checked_identifier(value: &str, label: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
+/// Read only the bound account's own exam timetable on its saved school origin.
+#[tauri::command]
+async fn refresh_school_exams(
+    app: tauri::AppHandle,
+    store: tauri::State<'_, ScheduleStore>,
+    request: ScheduleFetchRequest,
+    exam_url: Option<String>,
+) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        let account_id = checked_identifier(&request.account_id, "账号")?;
+        if !(2000..=2099).contains(&request.academic_year) || !(1..=2).contains(&request.semester) {
+            return Err("请先选择考试学年与学期".into());
+        }
+        let saved = store.load_accounts()?.into_iter()
+            .find(|a| a.id == account_id && a.school_id == request.school_id)
+            .ok_or_else(|| "请先保存学校连接".to_string())?;
+        let site = resolve_login_site(&SchoolLoginRequest {
+            school_id: saved.school_id, account_id: account_id.clone(),
+            login_url: saved.login_url, purpose: Some("schedule-page".into()),
+        })?;
+        let login = tauri::Url::parse(&site.login_url).map_err(|_| "保存的登录网址无效".to_string())?;
+        let matches_school = |value: &str| tauri::Url::parse(value).is_ok_and(|page|
+            page.origin() == login.origin() && page.username().is_empty() && page.password().is_none());
+        if exam_url.as_deref().is_some_and(|url| !matches_school(url)) {
+            return Err("考试页必须与已保存的学校登录网址同源".into());
+        }
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            app.state::<AndroidSchoolLogin<tauri::Wry>>().refresh(AndroidRefreshRequest {
+                url: &site.login_url, allowed_host: &site.allowed_host,
+                school_id: &site.id, account_id: &account_id, mode: "exam-page",
+                schedule_url: exam_url.as_deref(), academic_year: request.academic_year, semester: request.semester,
+            })
+        }).await.map_err(|_| "考试同步已中断，请重试".to_string())??;
+        if !matches_school(&result.current_url) { return Err("考试页面与学校连接不匹配".into()); }
+        serde_json::from_str(&result.page_snapshot).map_err(|_| "未读到完整的考试安排".into())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, store, request, exam_url);
+        Err("教务考试同步目前支持 Android 客户端".into())
+    }
+}
+
 /// Automatic refresh consumes the persisted account connection, not arbitrary request URLs.
 #[tauri::command]
 async fn refresh_saved_school_page(
@@ -388,6 +432,7 @@ async fn refresh_saved_school_page(
                 url: &site.login_url, allowed_host: &site.allowed_host,
                 school_id: &saved_request.school_id, account_id: &saved_request.account_id,
                 mode: "schedule-page", schedule_url: account.schedule_url.as_deref(),
+                academic_year: 0, semester: 0,
             })
         }).await.map_err(|_| "自动读取课表已中断，请重试".to_string())??;
         let current = tauri::Url::parse(&result.current_url).map_err(|_| "未读取到有效课表地址".to_string())?;
@@ -1498,6 +1543,7 @@ pub fn run() {
             hide_school_login,
             fetch_school_schedule,
             refresh_saved_school_page,
+            refresh_school_exams,
             fetch_portal_resource,
             submit_portal_request,
             probe_portal_clock

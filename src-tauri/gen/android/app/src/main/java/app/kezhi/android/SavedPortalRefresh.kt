@@ -20,12 +20,15 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.Locale
 
+internal data class ExamTerm(val year: Int, val semester: Int)
+
 /** A single fresh page read, never a replay of the previous import snapshot. */
 internal class SavedPortalRefresh(
   private val activity: Activity,
   private val loginUrl: String,
   private val scheduleUrl: String?,
   private val allowedHosts: Set<String>,
+  private val examTerm: ExamTerm? = null,
   private val readCredential: () -> Pair<String, String>?,
   private val reserveLogin: () -> Boolean,
   private val complete: (String?, String?, String?) -> Unit
@@ -40,7 +43,7 @@ internal class SavedPortalRefresh(
   private var navigationEpoch = 0
   private var lastNavigationAt = SystemClock.elapsedRealtime()
   private val visited = mutableSetOf<String>()
-  private val timeout = Runnable { finish(error = "自动刷新超时，请打开已保存的学校连接完成验证或重新选择课表页；原课表未修改") }
+  private val timeout = Runnable { finish(error = if (examTerm != null) "考试查询超时，请检查登录状态或设置考试页网址" else "自动刷新超时，请打开已保存的学校连接完成验证或重新选择课表页；原课表未修改") }
   private val poll = object : Runnable {
     override fun run() {
       if (stopped) return
@@ -188,6 +191,10 @@ internal class SavedPortalRefresh(
   }
 
   private fun capture(webView: WebView, epoch: Int, page: String) {
+    if (examTerm != null) {
+      captureExams(webView, epoch, page, examTerm)
+      return
+    }
     val script = try { activity.assets.open("kezhi-schedule-snapshot.js").bufferedReader().use { it.readText() } }
       catch (_: Exception) { finish(error = "课表读取组件不可用"); return }
     webView.evaluateJavascript(script) { raw ->
@@ -211,6 +218,46 @@ internal class SavedPortalRefresh(
         val link = try { JSONTokener(linkRaw).nextValue() as? String } catch (_: Exception) { null }
         if (!link.isNullOrBlank() && link !in visited && visited.size < 5 && SavedPortalPolicy.isAllowedUrl(link, allowedHosts)) navigate(link)
         else if (SystemClock.elapsedRealtime() - lastNavigationAt > 15_000) finish(error = "未能直接读取课表，请打开已保存连接并导入一次实际课表页，以便下次一键刷新")
+      }
+    }
+  }
+
+  private var examQueried = false
+  private val examScript by lazy {
+    activity.assets.open("kezhi-exam-page.js").bufferedReader().use { it.readText() }
+  }
+  private fun captureExams(webView: WebView, epoch: Int, page: String, term: ExamTerm) {
+    val school = setOf(Uri.parse(loginUrl).host.orEmpty().lowercase(Locale.ROOT))
+    if (!SavedPortalPolicy.isAllowedUrl(page, school)) {
+      checking = false
+      return
+    }
+    if (submitted && scheduleUrl != null && !triedSavedPageAfterLogin && page != scheduleUrl) {
+      triedSavedPageAfterLogin = true
+      checking = false
+      navigate(scheduleUrl)
+      return
+    }
+    val script = try { examScript } catch (_: Exception) { finish(error = "考试读取组件不可用"); return }
+    webView.evaluateJavascript("$script(" + term.year + "," + term.semester + "," + examQueried + ")") { raw ->
+      if (!isCurrentPage(webView, epoch, page)) return@evaluateJavascript
+      checking = false
+      val response = SavedPortalPolicy.decode(raw)
+      when (response?.optString("state")) {
+        "queried" -> examQueried = true
+        "ready", "empty" -> finish(response.toString(), page)
+        "limit" -> finish(error = "考试安排数据过多，本次未导入，请选择个人当学期考试页")
+        "term" -> finish(error = "学校页面未提供所选学期的考试信息，请核对课表学期")
+        "link" -> {
+          val link = response.optString("url")
+          if (link !in visited && visited.size < 5 && SavedPortalPolicy.isAllowedUrl(link, school)) {
+            navigate(link)
+            return@evaluateJavascript
+          }
+        }
+      }
+      if (!stopped && SystemClock.elapsedRealtime() - lastNavigationAt > 18_000) {
+        finish(error = "未找到可读取的考试安排，请在考试中心填写学校的个人考试查询页网址，或导入 ICS")
       }
     }
   }

@@ -1,10 +1,10 @@
 # 课织（Kezhi）
 
-**Android 2.1.3** 新增教务考试同步、首页新版提醒和一键更新，修复课程详情弹窗右上角光晕溢出。在「课表工具 → 考试中心」可手动同步考试，也可在「同步设置」开启每天自动检查。
+**Android 2.2.0** 在确认导入课表时，可同时获取本学期考试时间、考场和座位。课织会优先使用刚登录的学校账号查询。在「课表工具 → 考试中心」可查看上次检查结果，也可单独开关每天自动同步考试。
 
-[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.1.3/Kezhi-2.1.3-arm64.apk) · [更新说明](docs/RELEASE_2.1.3.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.1.3/SHA256SUMS.txt)
+[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.2.0/Kezhi-2.2.0-arm64.apk) · [更新说明](docs/RELEASE_2.2.0.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.2.0/SHA256SUMS.txt)
 
-上一版 [2.1.2](https://github.com/flame-ray/kezhi/releases/tag/v2.1.2) 修复日期栏变白并优化翻周和抽屉动效。
+[2.1.3](https://github.com/flame-ray/kezhi/releases/tag/v2.1.3) 引入考试同步、首页新版提醒和一键更新。[2.1.2](https://github.com/flame-ray/kezhi/releases/tag/v2.1.2) 修复日期栏变白并优化翻周和抽屉动效。
 
 历史安装包包括 [2.1.1](https://github.com/flame-ray/kezhi/releases/tag/v2.1.1) · [2.1.0](https://github.com/flame-ray/kezhi/releases/tag/v2.1.0) · [2.0.4](https://github.com/flame-ray/kezhi/releases/tag/v2.0.4) · [2.0.3](https://github.com/flame-ray/kezhi/releases/tag/v2.0.3) · [2.0.2](https://github.com/flame-ray/kezhi/releases/tag/v2.0.2) · [2.0.1](https://github.com/flame-ray/kezhi/releases/tag/v2.0.1)。这些版本保留原始签名 APK 和校验文件，未保存各自的完整源码快照。
 

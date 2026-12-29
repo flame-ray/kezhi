@@ -36,3 +36,16 @@
   .student-life-dialog .dialog-footer > span { font-size: 10px; }
 }
 :root[data-appearance=solid] :is(.assignment-card,.departure-card) { background: var(--surface); }
+
+:root .main-area .exam-fetch-progress {
+  display:flex; flex:none; align-items:center; align-self:center; gap:8px;
+  min-height:38px; padding:0 14px; margin:0 12px 8px; border-radius:20px;
+  color:var(--text); background:var(--native-panel); box-shadow:var(--native-shadow);
+  font-size:13px; font-weight:550;
+}
+.exam-fetch-progress svg { width:16px; height:16px; color:var(--native-accent); }
+@media (prefers-reduced-motion:no-preference) {
+  .exam-fetch-progress svg:first-child { animation:exam-fetch-turn 1.2s linear infinite; }
+  @keyframes exam-fetch-turn { to { transform:rotate(1turn); } }
+}
+:root .app-shell[data-expanded="true"] .main-area .exam-fetch-progress { display:none; }

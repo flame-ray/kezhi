@@ -465,7 +465,7 @@ export function App() {
             <Icon name="calendar" /><span>{pageContext}</span>
           </button>
           <div className="top-actions">
-            {schedulePage && <button className={`icon-button manual-schedule-update ${syncing ? 'syncing' : ''}`} disabled={syncing} aria-label="一键更新课表" aria-busy={syncing} title="更新课表" onClick={() => void handleSync()}><Icon name="refresh" /></button>}
+            {schedulePage && <button className={`icon-button manual-schedule-update ${syncing ? 'syncing' : ''}`} disabled={syncing || examSync.busy} aria-label="一键更新课表" aria-busy={syncing} title="更新课表" onClick={() => void handleSync()}><Icon name="refresh" /></button>}
             {schedulePage && <button className="icon-button create-action" aria-label="新建课程" title="添加课程" onClick={() => openNewCourse()}><Icon name="plus" /></button>}
             <button className="icon-button schedule-tools-launch" aria-label="课表工具" title="课表工具" aria-haspopup="dialog" onClick={() => setToolsOpen(true)}><Icon name="more" />{(pendingSyncPlan?.changes.length ?? 0) > 0 && <i className="tools-notice-dot" />}</button>
           </div>
@@ -475,6 +475,11 @@ export function App() {
           onDetails={() => setUpdateOpen('details')} onInstall={capabilities.platform === 'android' ? () => setUpdateOpen('install') : undefined} />}
 
         {schedulePage && syncing && <p className="refresh-progress life-note" role="status">{syncStage}</p>}
+        {schedulePage && examSync.busy && !syncing && (
+          <button className="refresh-progress life-note exam-fetch-progress" onClick={() => setActivePage('考试')}>
+            <Icon name="refresh" />正在获取教务考试安排<Icon name="chevron-right" />
+          </button>
+        )}
 
         <MotionRegion className="page-transition" motionKey={activePage}>
         <Suspense fallback={<p role="status">正在加载…</p>}>
@@ -695,7 +700,13 @@ export function App() {
             setImportOpen(false);
             setCalendarImportOpen(true);
           }}
-          onImported={(school, account, importedCourses, keepLocal, term) => {
+          onImported={(school, account, importedCourses, keepLocal, term, autoExams) => {
+            const finishImport = () => {
+              setImportOpen(false);
+              examSync.afterImport({
+                schoolId: school.id, accountId: account.id, academicYear: term.academicYear, semester: term.semester,
+              }, autoExams);
+            };
             const current = snapshotRef.current;
             const sameScope = current.accountId === account.id && current.schoolId === school.id && current.academicYear === term.academicYear && current.semester === term.semester;
             const sameCalendar = current.termStartsOn === normalizeTermStartKey(term.termStartsOn) && current.teachingStartsOn === normalizeTeachingStartKey(term.teachingStartsOn, term.termStartsOn) && current.studentGrade === term.studentGrade;
@@ -703,7 +714,7 @@ export function App() {
               if (!importedCourses.length) { setToast('未读取到课程，已保留原课表'); return; }
               try { reviewImport(importedCourses); }
               catch (error) { setToast(error instanceof Error ? error.message : '课表变更读取失败'); return; }
-              setImportOpen(false); return;
+              finishImport(); return;
             }
             const imported = importWithRecovery("教务课表导入前", (current) => {
               const importedIds = new Set(importedCourses.map((course) => course.id));
@@ -714,7 +725,7 @@ export function App() {
               return { ...current, studentLife: { assignments: (current.studentLife?.assignments ?? []).map(t => sameContext ? t : { ...t, courseId: undefined }) }, courseExceptions, schoolName: school.name, schoolId: school.id, accountId: account.id, academicYear: term.academicYear, semester: term.semester, studentGrade: term.studentGrade, termStartsOn: normalizeTermStartKey(term.termStartsOn), teachingStartsOn: normalizeTeachingStartKey(term.teachingStartsOn, term.termStartsOn), lastSyncAt: new Date().toISOString(), courses: [...localCourses, ...importedCourses] };
             });
             if (!imported) return;
-            setImportOpen(false);
+            finishImport();
             setToast(`已从${school.name}导入 ${importedCourses.length} 条课程`);
           }}
         />

@@ -22,6 +22,13 @@ async function school(browser) {
   assert.equal((await capture('<table>'+headers.replace('其他字段','学号')+cells+'</table>')).state,'waiting');
   assert.equal((await capture('<h1>考试安排</h1><p>暂无数据</p>')).state,'empty');
   assert.equal((await capture('<h1>考试信息</h1><select id="xnm"><option>2024</option><option>2025</option></select>')).state,'term');
+  const cards = await capture('<h1>我的考试</h1><article><p>考试课程名称：大学语文</p>'+
+    '<p>考试日期及时间：2027-01-05 9:10-11:10</p><p>考场地点：A-202</p><p>考试座位号：18</p><p>备注：不应采集</p></article>'+
+    '<article><p>学号：模拟</p><p>课程名称：其他学生</p><p>考试时间：2027-01-05 9:10-11:10</p></article>');
+  assert.deepEqual(cards.tables,[{headers:['课程名称','考试时间','考试地点','座位号'],rows:[['大学语文','2027-01-05 9:10-11:10','A-202','18']]}]);
+  const dl = await capture('<h2>学生个人考试安排表</h2><dl><dt>课程名</dt><dd>英语</dd>'+
+    '<dt>考试时间段</dt><dd>2027-1-9 8:00-9:40</dd><dt>座位号</dt><dd>05</dd></dl>');
+  assert.deepEqual(dl.tables[0].rows,[['英语','2027-1-9 8:00-9:40','05']]);
   const query='<h1>考试安排查询</h1><select id="xnm"><option>2025</option><option>2026</option></select>'+
     '<select name="xqm"><option value="12">第二学期</option><option value="3">第一学期</option></select>'+
     '<button onclick="window.queries=(window.queries||0)+1">查询</button><table>'+headers+cells+'</table>';
@@ -66,6 +73,7 @@ async function application(browser,result) {
     }};
   },result);
   await page.goto(base+'/scripts/ui-fixtures.html');
+  await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
   await page.evaluate(async()=>{
     const {createElement:h,useState,useRef,StrictMode}=(await import('/node_modules/.vite/deps/react.js')).default;
     const {createRoot}=(await import('/node_modules/.vite/deps/react-dom_client.js')).default;
@@ -84,6 +92,7 @@ async function application(browser,result) {
       window.saved=snapshot; window.change=setSnapshot;
       const snapshotRef=useRef(snapshot); snapshotRef.current=snapshot;
       const examSync=useSchoolExams({snapshotRef,setSnapshot,ready:true,blocked:false,autoScheduleRefresh:true,today,onConnect:noop,notify:noop});
+      window.afterImport=examSync.afterImport;
       return h('div',{className:'app-shell','data-page':'考试'}, h('main',{className:'main-area'},
         h('div',{className:'page-transition'},h(ExamsPage,{examSync,exams:snapshot.exams,onEdit:noop,onBack:noop,onSettings:noop,onImport:noop,onToast:noop}))));
     }
@@ -94,6 +103,7 @@ async function application(browser,result) {
   await card.getByText('新增 1 场，更新 0 场').waitFor();
   assert.deepEqual(await page.evaluate(()=>window.logs),[{request:{schoolId:'custom-school-example',accountId:'account',academicYear:2026,semester:1},examUrl:null}]);
   await page.evaluate(()=>window.mount(2));
+  await card.getByText(/上次检查.*新增 1 场/).waitFor();
   await page.waitForTimeout(5300);
   assert.equal(await page.evaluate(()=>window.logs.length),1);
   await card.locator('summary').click();
@@ -110,10 +120,16 @@ async function application(browser,result) {
   assert.equal(await page.evaluate(()=>window.saved.exams[0].location),'教学楼 408');
   assert.equal(await page.evaluate(()=>window.logs.at(-1).examUrl),origin+'/exams');
   assert(await card.evaluate(e=>e.scrollWidth<=e.clientWidth+1));
-  await page.screenshot({path:'tmp/exam-sync-213.png'});
+  await page.screenshot({path:'tmp/exam-sync.png'});
   await card.getByRole('checkbox').uncheck();
   await page.evaluate(()=>window.mount(3));
   await card.getByText('手动检查').waitFor();
+  await page.evaluate(()=>window.afterImport(window.saved,false));
+  await page.waitForTimeout(650);
+  assert.equal(await page.evaluate(()=>window.logs.length),2);
+  await page.evaluate(()=>{window.examPage.tables[0].rows[0][3]='18';window.afterImport(window.saved,true);});
+  await page.waitForFunction(()=>window.saved.exams[0].seat==='18');
+  assert.equal(await page.evaluate(()=>window.logs.length),3);
   await page.evaluate(()=>window.verification=true);
   await card.getByText('同步考试',{exact:true}).click();
   await card.getByText('请完成验证码').waitFor();
@@ -121,11 +137,12 @@ async function application(browser,result) {
   await page.evaluate(()=>{window.verification=false;window.pause=true;});
   await card.getByText('同步考试',{exact:true}).click();
   await page.waitForFunction(()=>!!window.finish);
-  await page.evaluate(()=>window.change(s=>({...s,semester:2,exams:[]})));
+  await page.evaluate(()=>window.change(s=>({...s,semester:2,accountId:'another',exams:[]})));
   await page.waitForFunction(()=>window.saved.semester===2);
   await page.evaluate(()=>window.finish());
   await card.getByText('同步考试',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>window.saved.exams.length),0);
+  assert.equal(await card.getByText(/上次检查/).count(),0);
   assert.deepEqual(errors,[]);
   await page.close();
   console.log('PASS foreground daily sync, restart, manual sync, secure URL, saved switch, verification, stale response');

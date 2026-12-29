@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { importExamPreference } from '../exams/examSyncSettings';
 import type { LocalAccountProfile } from "../domain/account";
 import { alignImportedWeeks, inferStudentGrade, suggestAcademicCalendar } from "../domain/academicCalendar";
 import type { CourseMeeting, ScheduleSnapshot, StudentGrade } from "../domain/schedule";
@@ -26,6 +27,7 @@ interface ImportWizardProps {
     courses: CourseMeeting[],
     keepLocal: boolean,
     term: { academicYear: number; semester: 1 | 2; studentGrade: StudentGrade; termStartsOn: string; teachingStartsOn: string },
+    autoExams: boolean,
   ) => void;
   onRestore: (snapshot: ScheduleSnapshot) => void;
   onStartCalendarImport: () => void;
@@ -88,6 +90,7 @@ export function ImportWizard({ activeAccountId, initialTerm, onImported, onResto
   }, [adapterResult, weekReviews, weekDecisions]);
   const [weekOffsetApplied, setWeekOffsetApplied] = useState(0);
   const [keepLocal, setKeepLocal] = useState(true);
+  const [autoExams, setAutoExams] = useState(true);
   const [restoreError, setRestoreError] = useState<string>();
   const fileInput = useRef<HTMLInputElement>(null);
   const capabilities = getRuntimeCapabilities();
@@ -419,6 +422,9 @@ export function ImportWizard({ activeAccountId, initialTerm, onImported, onResto
       setAdapterResult({ ...result, courses: aligned.courses });
       setWeekReviews(pending);
       setWeekDecisions({});
+      if (embeddedLogin) {
+        setAutoExams(importExamPreference({ schoolId: school.id, accountId: activeAccount.id, academicYear, semester }));
+      }
       setStep(4);
     } catch (error) {
       setReadError(error instanceof Error ? error.message : String(error));
@@ -505,6 +511,12 @@ export function ImportWizard({ activeAccountId, initialTerm, onImported, onResto
             {adapterResult.warnings.length > 0 && <div className="review-warning"><Icon name="warning" /><div><strong>解析提醒</strong>{adapterResult.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div></div>}
             <PortalWeekReviewPanel reviews={weekReviews} decisions={weekDecisions} onChange={(id, decision) => setWeekDecisions(current => ({ ...current, [id]: decision }))} />
             {reviewed.courses.length > 0 && <details className="portal-import-preview"><summary>核对将导入的 {reviewed.courses.length} 条课程</summary>{reviewed.courses.map(course => <article key={course.id}><strong>{course.title}</strong><small>周{"一二三四五六日"[course.day - 1]} · 第 {course.startPeriod}–{course.endPeriod} 节 · {course.location}</small><small>第 {course.weeks.join("、")} 周</small></article>)}</details>}
+            {embeddedLogin && <label className="import-option">
+              <input type="checkbox" checked={autoExams} onChange={event => setAutoExams(event.target.checked)} />
+              <span><strong>自动获取本学期考试</strong>
+                <small>导入后用当前学校账号查询考试时间、考场和座位。以后每天打开应用时检查一次，可在考试中心关闭。</small>
+              </span>
+            </label>}
             <label className="import-option"><input type="checkbox" checked={keepLocal} onChange={(event) => setKeepLocal(event.target.checked)} /><span><strong>保留本地课程</strong><small>关闭后将使用本次读取的学校课表替换当前课程</small></span></label>
           </div>}
         </MotionRegion>
@@ -520,7 +532,7 @@ export function ImportWizard({ activeAccountId, initialTerm, onImported, onResto
           {step === 2 && loginState === "connected" && <button className="primary-button" onClick={() => setStep(3)}>继续<Icon name="arrow-right" /></button>}
           {step === 3 && manualImportFlow && <button className="primary-button" onClick={onStartManual}>手动添加课程<Icon name="arrow-right" /></button>}
           {step === 3 && !manualImportFlow && activeAccount && <button className="primary-button" disabled={analyzing || academicYear < 2000 || academicYear > 2100} onClick={() => void readSchedule()}>{analyzing ? "读取中…" : "读取课表"}</button>}
-          {step === 4 && activeAccount && adapterResult && <button className="primary-button" disabled={reviewed.unresolved > 0 || !reviewed.courses.length} onClick={() => { if (!reviewed.unresolved && reviewed.courses.length) onImported(school, activeAccount, reviewed.courses, keepLocal, { academicYear, semester, studentGrade, termStartsOn, teachingStartsOn }); }}>{reviewed.unresolved ? `还有 ${reviewed.unresolved} 条待确认` : "确认导入"}</button>}
+          {step === 4 && activeAccount && adapterResult && <button className="primary-button" disabled={reviewed.unresolved > 0 || !reviewed.courses.length} onClick={() => { if (!reviewed.unresolved && reviewed.courses.length) onImported(school, activeAccount, reviewed.courses, keepLocal, { academicYear, semester, studentGrade, termStartsOn, teachingStartsOn }, embeddedLogin && autoExams); }}>{reviewed.unresolved ? `还有 ${reviewed.unresolved} 条待确认` : "确认导入"}</button>}
         </footer>
     </DialogSurface>
   );

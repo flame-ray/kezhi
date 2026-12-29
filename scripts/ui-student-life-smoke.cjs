@@ -33,6 +33,11 @@ const out = 'tmp/ui-student-life';
         if(command === 'sync_course_widget' || command === 'sync_member_schedule_jobs') return;
         if(command === 'prepare_school_session') return {reused:true,windowLabel:'test'};
         if(command === 'school_login_status') return {authenticated:!window.loggedOut,windowOpen:false,sessionCookieCount:1};
+        if(command === 'refresh_school_exams') {
+          return {state:'ready', pageUrl:'https://jwgl.ndnu.edu.cn/example/exams', tables:[{
+            headers:['课程名称','考试时间','考场名称','座位号'], rows:[['高等数学','2027-01-12 08:20-10:00','模拟考场','09']]
+          }]};
+        }
         if(command === 'fetch_school_schedule') { await new Promise(resolve=>setTimeout(resolve,300));if(window.fetchError) throw new Error(window.fetchError); return {rows:window.schoolRows}; }
         if(command === 'plugin:notification|get_pending') return window.pendingNotices;
         if(command === 'plugin:notification|cancel') { window.pendingNotices=window.pendingNotices.filter(n=>!args.notifications.includes(n.id));return; }
@@ -122,7 +127,15 @@ const out = 'tmp/ui-student-life';
     assert.equal(await wizard.getByLabel('正式上课日',{exact:true}).inputValue(),'2026-09-17');
     await wizard.getByRole('button',{name:'读取课表',exact:true}).click();
     await wizard.getByRole('button',{name:'确认导入',exact:true}).waitFor();await settle();
+    const fetchExams=wizard.getByRole('checkbox',{name:/自动获取本学期考试/});
+    await fetchExams.check();
+    await page.screenshot({path:out+'/exam-import.png'});
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command==='refresh_school_exams').length),0);
     await wizard.getByRole('button',{name:'确认导入',exact:true}).click();await settle();
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('__nativeSchedule')).exams?.[0]?.seat==='09');
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c.command==='refresh_school_exams').length),1);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('kezhi.schedule.auto-refresh')),'false');
+    console.log('PASS confirmed timetable import fetches exams once even with daily timetable checks off');
     assert.equal(await wizard.count(),0);
     const reimported=await state();
     assert.deepEqual(reimported.courses,updated.courses);

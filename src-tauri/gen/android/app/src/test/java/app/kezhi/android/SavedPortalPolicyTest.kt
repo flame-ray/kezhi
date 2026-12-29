@@ -12,6 +12,18 @@ import org.robolectric.annotation.Config
 class SavedPortalPolicyTest {
   private val hosts = setOf("school.example.test")
 
+  @Test fun resumesOnlyRecentConfirmedSchoolDocuments() {
+    val host = hosts.single()
+    val page = "https://$host/home"
+    assertTrue(SavedPortalPolicy.canResumeExam(page, page, host, 2_000L))
+    assertFalse(SavedPortalPolicy.canResumeExam(page, page, host, 180_001L))
+    assertFalse(SavedPortalPolicy.canResumeExam(page, page, host, -1L))
+    assertFalse(SavedPortalPolicy.canResumeExam(null, page, host, 10L))
+    assertFalse(SavedPortalPolicy.canResumeExam(page, "$page/other", host, 10L))
+    assertFalse(SavedPortalPolicy.canResumeExam(page, page, "other.example.test", 10L))
+    assertFalse(SavedPortalPolicy.canResumeExam("http://$host/", "http://$host/", host, 10L))
+  }
+
   @Test fun permitsOnlyExactSavedHttpsHostAndStandardPort() {
     assertTrue(SavedPortalPolicy.isAllowedUrl("https://school.example.test/timetable?term=2026#week", hosts))
     assertTrue(SavedPortalPolicy.isAllowedUrl("https://school.example.test:443/login", hosts))

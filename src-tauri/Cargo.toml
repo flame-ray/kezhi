@@ -1,6 +1,6 @@
 [package]
 name = "kezhi"
-version = "2.1.3"
+version = "2.2.0"
 description = "开放、流畅、隐私优先的大学课表"
 authors = ["Kezhi Contributors"]
 edition = "2021"

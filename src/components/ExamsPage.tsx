@@ -45,6 +45,7 @@ function ExamRow({ exam, current, now, onEdit }: {
 function ExamSyncCard({ sync }: { sync: SchoolExamSync }) {
   const [input,setInput] = useState(sync.url);
   const linked = Boolean(sync.scope);
+  const lastCheck = sync.status ? sync.lastCheck.split(' · ', 1)[0] : sync.lastCheck;
   return <section className="stats-glass exam-sync-card" aria-label="教务考试同步">
     <div className="exam-sync-heading">
       <div><strong>教务考试</strong><small>{linked ? sync.enabled ? '每天自动检查' : '手动检查' : '连接学校后读取考试安排'}</small></div>
@@ -53,10 +54,11 @@ function ExamSyncCard({ sync }: { sync: SchoolExamSync }) {
       </button>
     </div>
     {sync.status && <p role="status">{sync.status}</p>}
+    {linked && !sync.busy && lastCheck && <small className="exam-check-time">上次检查 {lastCheck}</small>}
     {linked && <details>
       <summary>同步设置</summary>
       <label className="switch-field"><input type="checkbox" checked={sync.enabled} disabled={sync.busy} onChange={e=>sync.toggle(e.target.checked)} /><span>每天自动同步考试</span></label>
-      <p>在应用打开时使用本机保存的学校连接。只读取本学期考试，保留手动添加的记录。</p>
+      <p>在前台每天查询一次，不受课表自动刷新开关影响。手动添加的考试会保留。</p>
       <label>考试页网址（可选）<input type="url" autoComplete="off" value={input} maxLength={1900}
         onChange={e=>setInput(e.target.value)} placeholder="留空自动查找考试安排" /></label>
       <button type="button" className="stats-link" disabled={sync.blocked || sync.busy} onClick={()=>sync.run(input)}>保存并同步</button>

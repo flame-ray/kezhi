@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -88,6 +89,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   private var currentAccountId = ""
   private var currentMode = "schedule"
   private var confirmed = false
+  private var confirmedAt = 0L
   private var confirmedCookieHeader = ""
   private var confirmedCurrentUrl = ""
   private var confirmedUserAgent = ""
@@ -190,6 +192,15 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject("已保存的课表页与学校连接不匹配，请打开连接重新导入一次")
         return@runOnUiThread
       }
+      // Keep the confirmed document and its sessionStorage for the immediate exam read.
+      // Only transfer a closed, recently confirmed school view for the same local account.
+      val examView = loginWebView?.takeIf { previous ->
+        exam && sameOwner && confirmed && currentMode in setOf("schedule", "schedule-page") &&
+          currentSchoolId == args.schoolId && currentAccountId == args.accountId &&
+          SavedPortalPolicy.canResumeExam(previous.url, confirmedCurrentUrl, host,
+            SystemClock.elapsedRealtime() - confirmedAt)
+      }
+      if (examView != null) loginWebView = null
       openingLogin = true
       confirmed = false
       confirmedCookieHeader = ""
@@ -206,6 +217,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       val begin = begin@ {
         if (!ownership.edit().putString("owner", owner).putString("host", host).putStringSet("hosts", hosts).commit()) {
           openingLogin = false
+          examView?.destroy()
           invoke.reject("学校连接未能保存，请检查本机存储空间后重试")
           return@begin
         }
@@ -234,7 +246,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
           })
         savedRefresh = operation
         openingLogin = false
-        operation.start()
+        operation.start(examView)
       }
       if (!sameOwner) {
         val oldHosts = (ownership.getStringSet("hosts", emptySet()) ?: emptySet()) + ownership.getString("host", "").orEmpty() + hosts
@@ -675,7 +687,9 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         }
       }
       nextDialog.setOnDismissListener {
-        if (!confirmed) {
+        if (confirmed) {
+          confirmedAt = SystemClock.elapsedRealtime()
+        } else {
           loginWebView?.stopLoading()
           loginWebView?.destroy()
           loginWebView = null

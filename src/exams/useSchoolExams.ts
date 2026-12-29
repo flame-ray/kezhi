@@ -1,106 +1,136 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ScheduleSnapshot } from '../domain/schedule';
 import type { SnapshotUpdate } from '../persistence/snapshotPersistence';
 import { getRuntimeCapabilities } from '../platform/runtime';
 import { fetchSchoolExams } from '../platform/tauriBridge';
 import { DailySchoolCheck } from '../sync/dailySchoolCheck';
 import { connectionKey, loadSavedConnection } from '../sync/savedConnection';
-import { examScope, parseSchoolExams, reconcileSchoolExams, schoolExamUrl } from './schoolExams';
+import { examScope, parseSchoolExams, reconcileSchoolExams, schoolExamUrl, type SchoolTerm } from './schoolExams';
+import { readExamSettings, recordExamCheck, saveExamUrl, setExamPreference } from './examSyncSettings';
 
-function boundTerm({schoolId,accountId,academicYear,semester}:ScheduleSnapshot) {
-  return schoolId && accountId && academicYear && semester ? {schoolId,accountId,academicYear,semester} : undefined;
+function boundTerm({ schoolId, accountId, academicYear, semester }: ScheduleSnapshot) {
+  return schoolId && accountId && academicYear && semester ? { schoolId, accountId, academicYear, semester } : undefined;
 }
 
-function readSetting(key: string) {
-  try { return localStorage.getItem(key) ?? ''; } catch { return ''; }
-}
+type Trigger = 'manual' | 'import' | 'daily';
 
-export function useSchoolExams({snapshotRef,setSnapshot,ready,blocked,autoScheduleRefresh,today,onConnect,notify}:{
+export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoScheduleRefresh, today, onConnect, notify }: {
   snapshotRef: RefObject<ScheduleSnapshot>;
-  setSnapshot:(update:SnapshotUpdate<ScheduleSnapshot>)=>void;
-  ready:boolean; blocked:boolean; autoScheduleRefresh:boolean; today:Date;
-  onConnect:()=>void; notify:(text:string)=>void;
+  setSnapshot: (update: SnapshotUpdate<ScheduleSnapshot>) => void;
+  ready: boolean; blocked: boolean; autoScheduleRefresh: boolean; today: Date;
+  onConnect: () => void; notify: (text: string) => void;
 }) {
-  const term=boundTerm(snapshotRef.current);
-  const scope=term ? examScope(term) : '';
-  const available=getRuntimeCapabilities().platform==='android';
-  const storageKey='kezhi.exam.sync.'+scope;
-  const config=()=>({url:readSetting(storageKey+'.url'),auto:readSetting(storageKey+'.auto')});
-  const [settings,setSettings]=useState(config);
-  const [status,setStatus]=useState('');
-  const [busy,setBusy]=useState(false);
-  const inFlight=useRef(false);
-  const [daily]=useState(()=>new DailySchoolCheck(()=>localStorage));
-  const enabled=settings.auto ? settings.auto==='true' : autoScheduleRefresh;
-  useEffect(()=>{ setSettings(config()); setStatus(''); },[scope]);
+  const term = boundTerm(snapshotRef.current);
+  const scope = term ? examScope(term) : '';
+  const available = getRuntimeCapabilities().platform === 'android';
+  const [revision, setRevision] = useState(0);
+  // Migrate the old inherited preference only once. Subsequent timetable switches are independent.
+  const { enabled, url, lastCheck } = useMemo(() => readExamSettings(scope, autoScheduleRefresh), [scope, revision]);
+  const [pendingImport, setPendingImport] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [daily] = useState(() => new DailySchoolCheck(() => localStorage));
+  useEffect(() => {
+    setStatus('');
+    if (!available || !ready || !scope) return;
+    try { setExamPreference(scope, enabled); }
+    catch { setStatus('无法保存考试同步设置，请检查本机存储空间'); }
+  }, [scope, ready, available]);
 
   function current() {
-    const active=boundTerm(snapshotRef.current);
-    return active && examScope(active)===scope;
+    const active = boundTerm(snapshotRef.current);
+    return active && examScope(active) === scope;
   }
-  function toggle(value:boolean) {
+
+  function configure(key: string, value: boolean, imported: boolean) {
+    if (!available || !key) return;
     try {
-      localStorage.setItem(storageKey+'.auto',String(value));
-      setSettings({...settings,auto:String(value)});
-    } catch { setStatus('保存失败，请检查本机存储空间'); }
+      setExamPreference(key, value);
+      setPendingImport(imported && value ? key : '');
+      setRevision(n => n + 1);
+    } catch { notify('考试自动同步设置未保存，请在考试中心重试'); }
   }
-  async function sync(manual:boolean, input=settings.url) {
+
+  async function sync(trigger: Trigger, input = url) {
     if (!available || !ready || blocked || inFlight.current) return;
+    const manual = trigger === 'manual';
     if (!term) { if (manual) onConnect(); return; }
-    if (!current() || (!manual && (!enabled || document.visibilityState!=='visible'))) return;
-    if (!manual && !daily.begin('exam:'+scope)) return;
-    inFlight.current=true;
+    if (!current() || (!manual && (!enabled || document.visibilityState !== 'visible'))) return;
+    if (trigger === 'daily' && !daily.begin('exam:' + scope)) return;
+    inFlight.current = true;
     setBusy(true);
+    setPendingImport('');
+    let requested = false;
     try {
-      const connection=await loadSavedConnection(term);
+      const connection = await loadSavedConnection(term);
       if (!current()) return;
-      const url=schoolExamUrl(input,connection.loginUrl);
-      if (manual && url!==settings.url) {
-        localStorage.setItem(storageKey+'.url',url);
-        setSettings(old=>({...old,url}));
+      const target = schoolExamUrl(input, connection.loginUrl);
+      if (manual && target !== url) {
+        saveExamUrl(scope, target);
+        setRevision(n => n + 1);
       }
-      if (manual) daily.begin('exam:'+scope,{manual:true});
+      // A confirmed import is a user action. It can retry a failed daily check after a fresh login.
+      if (trigger !== 'daily') daily.begin('exam:' + scope, { manual: true });
       setStatus('正在读取学校考试安排…');
-      const original=snapshotRef.current.exams;
-      const page=await fetchSchoolExams(term,url || undefined);
+      const original = snapshotRef.current.exams;
+      requested = true;
+      const page = await fetchSchoolExams(term, target || undefined);
       if (!current()) return;
-      const connectionAfter=await loadSavedConnection(term);
+      const connectionAfter = await loadSavedConnection(term);
       if (!current()) return;
-      if (connectionKey(connectionAfter)!==connectionKey(connection)) throw new Error('学校连接已改变，请重新同步');
-      const parsed=parseSchoolExams(page,term,connection.loginUrl);
-      if (JSON.stringify(original)!==JSON.stringify(snapshotRef.current.exams))
+      if (connectionKey(connectionAfter) !== connectionKey(connection)) throw new Error('学校连接已改变，请重新同步');
+      const parsed = parseSchoolExams(page, term, connection.loginUrl);
+      if (JSON.stringify(original) !== JSON.stringify(snapshotRef.current.exams))
         throw new Error('本地考试刚刚有修改，请重新同步');
-      const merged=reconcileSchoolExams(original ?? [],parsed.exams);
-      const {added,updated,protectedCount}=merged;
+      const merged = reconcileSchoolExams(original ?? [], parsed.exams);
+      const { added, updated, protectedCount } = merged;
       if (added || updated) {
-        setSnapshot(previous=>{
-          const bound=boundTerm(previous);
-          if (!bound || examScope(bound)!==scope || JSON.stringify(previous.exams)!==JSON.stringify(original)) return previous;
-          return {...previous,exams:merged.exams};
+        setSnapshot(previous => {
+          const bound = boundTerm(previous);
+          if (!bound || examScope(bound) !== scope || JSON.stringify(previous.exams) !== JSON.stringify(original)) return previous;
+          return { ...previous, exams: merged.exams };
         });
-        notify('教务考试 · 新增 '+added+' 场，更新 '+updated+' 场');
       }
-      const summary=page.state==='empty' ? '学校暂未公布考试，原记录已保留'
-        : added || updated ? '新增 '+added+' 场，更新 '+updated+' 场' : '已核对 '+parsed.exams.length+' 场考试';
-      setStatus([summary,parsed.skipped ? parsed.skipped+' 条未导入，请核对学期和时间' : '',
-        protectedCount ? '保留 '+protectedCount+' 条本地记录' : ''].filter(Boolean).join(' · '));
+      const summary = page.state === 'empty' ? '学校暂未公布考试，原记录已保留'
+        : added || updated ? '新增 ' + added + ' 场，更新 ' + updated + ' 场' : '已核对 ' + parsed.exams.length + ' 场考试';
+      const message = [summary, parsed.skipped ? parsed.skipped + ' 条未导入，请核对学期和时间' : '',
+        protectedCount ? '保留 ' + protectedCount + ' 条本地记录' : ''].filter(Boolean).join(' · ');
+      recordExamCheck(scope, message);
+      setStatus(message);
+      if (added || updated || trigger === 'import') notify('教务考试 · ' + summary);
     } catch (error) {
-      if (current()) setStatus((error instanceof Error ? error.message : String(error)).slice(0,180));
-    } finally { inFlight.current=false; setBusy(false); }
+      if (!current()) return;
+      if (requested) recordExamCheck(scope, '未完成，已有考试已保留');
+      setStatus((error instanceof Error ? error.message : String(error)).slice(0, 180));
+      if (trigger === 'import') notify('考试未能同步，课表不受影响。可在考试中心重试');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+      setRevision(n => n + 1);
+    }
   }
-  useEffect(()=>{
-    if (!available || !scope || !enabled || !ready || blocked) return;
-    // Give the existing foreground timetable check priority on launch and resume.
-    let timer:number;
-    const queue=()=>{
+
+  useEffect(() => {
+    if (pendingImport && scope !== pendingImport) { setPendingImport(''); return; }
+    if (!available || !scope || !enabled || !ready || blocked || busy) return;
+    let timer: number;
+    const queue = () => {
       window.clearTimeout(timer);
-      if (document.visibilityState==='visible') timer=window.setTimeout(()=>void sync(false),5000);
+      if (document.visibilityState !== 'visible') return;
+      // After the wizard closes reuse the confirmed portal. Otherwise let the timetable check go first.
+      timer = window.setTimeout(() => void sync(pendingImport ? 'import' : 'daily'), pendingImport ? 450 : 5000);
     };
     queue();
-    document.addEventListener('visibilitychange',queue);
-    return ()=>{ window.clearTimeout(timer); document.removeEventListener('visibilitychange',queue); };
-  },[available,scope,enabled,ready,blocked,today,settings.url]);
+    document.addEventListener('visibilitychange', queue);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', queue); };
+  }, [available, scope, enabled, ready, blocked, busy, today, url, pendingImport]);
 
-  return {available,scope,enabled,toggle,blocked,busy,status,url:settings.url,run:(url?:string)=>void sync(true,url)};
+  return {
+    available, scope, enabled, blocked, busy, status, url, lastCheck,
+    toggle: (value: boolean) => configure(scope, value, false),
+    afterImport: (imported: SchoolTerm, value: boolean) => configure(examScope(imported), value, true),
+    run: (target?: string) => void sync('manual', target),
+  };
 }
 export type SchoolExamSync = ReturnType<typeof useSchoolExams>;

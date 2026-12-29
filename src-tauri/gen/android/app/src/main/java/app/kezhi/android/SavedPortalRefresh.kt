@@ -39,6 +39,7 @@ internal class SavedPortalRefresh(
   private var checking = false
   private var submitted = false
   private var triedSavedPageAfterLogin = false
+  private var resumedPage: String? = null
   private var pageLoading = true
   private var navigationEpoch = 0
   private var lastNavigationAt = SystemClock.elapsedRealtime()
@@ -53,10 +54,14 @@ internal class SavedPortalRefresh(
   }
 
   @SuppressLint("SetJavaScriptEnabled")
-  fun start() {
+  fun start(confirmedView: WebView? = null) {
     try {
-      val webView = WebView(activity)
+      val webView = confirmedView ?: WebView(activity)
       view = webView
+      if (confirmedView != null) {
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.webChromeClient = null
+      }
       webView.settings.apply {
         javaScriptEnabled = true
         domStorageEnabled = true
@@ -109,7 +114,15 @@ internal class SavedPortalRefresh(
       }
       handler.postDelayed(timeout, 60_000)
       handler.postDelayed(poll, 800)
-      navigate(scheduleUrl ?: loginUrl)
+      val current = confirmedView?.url
+      if (examTerm != null && current != null && (scheduleUrl == null || scheduleUrl == current)) {
+        resumedPage = current
+        visited.add(current)
+        pageLoading = false
+        handler.post { checkPage() }
+      } else {
+        navigate(scheduleUrl ?: loginUrl)
+      }
     } catch (_: Exception) { finish(error = "无法启动已保存连接，请打开学校登录页重试") }
   }
 
@@ -256,7 +269,16 @@ internal class SavedPortalRefresh(
           }
         }
       }
-      if (!stopped && SystemClock.elapsedRealtime() - lastNavigationAt > 18_000) {
+      // Some standalone timetable pages have no menu. Try the normal school entry
+      // once, using the same cookies. Never interrupt an in-progress exam query.
+      val elapsed = SystemClock.elapsedRealtime() - lastNavigationAt
+      if (!stopped && !examQueried && !submitted && scheduleUrl == null && page == resumedPage &&
+          response?.optString("state") == "waiting" && elapsed > 4_000 && loginUrl !in visited) {
+        resumedPage = null
+        navigate(loginUrl)
+        return@evaluateJavascript
+      }
+      if (!stopped && elapsed > 18_000) {
         finish(error = "未找到可读取的考试安排，请在考试中心填写学校的个人考试查询页网址，或导入 ICS")
       }
     }
@@ -278,6 +300,9 @@ internal class SavedPortalRefresh(
 }
 
 internal object SavedPortalPolicy {
+  fun canResumeExam(current: String?, confirmed: String, host: String, elapsedMs: Long): Boolean =
+    current != null && current == confirmed && elapsedMs in 0L..180_000L && isAllowedUrl(current, setOf(host))
+
   fun isAllowedUrl(value: String, hosts: Set<String>): Boolean = try {
     val uri = java.net.URI(value)
     value.length in 1..2000 && uri.scheme == "https" && uri.rawUserInfo == null && uri.port in listOf(-1, 443) && uri.host?.lowercase(Locale.ROOT) in hosts

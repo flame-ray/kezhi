@@ -1,10 +1,11 @@
 // Called by the saved school browser on the account's own HTTPS origin.
 // Follow personal exam views and their read-only search controls only.
-((year, semester, queried = false) => {
+((year, semester, queried = false, manual = false) => {
   const result = (state, extra = {}) => JSON.stringify({state, pageUrl:location.origin + location.pathname, ...extra});
   const compact = s => String(s || '').replace(/\s+/g,'').replace(/[：:＊*]/g,'');
   const label = e => compact(e.innerText || e.textContent || e.value || e.title);
-  const visible = e => e.getClientRects().length > 0 && !e.hidden;
+  const visible = e => e.getClientRects().length > 0 && !e.hidden &&
+    !e.closest('[aria-hidden=true]') && e.ownerDocument.defaultView.getComputedStyle(e).visibility === 'visible';
   const docs = [document];
   for (const d of docs) {
     for (const frame of d.querySelectorAll('iframe,frame')) {
@@ -33,48 +34,52 @@
   let empty = false, budget = 38000;
   // Zhengfang's home page pairs 成绩 and 考试. A bare 考试 link elsewhere
   // may start an online exam. Only switch tabs in this local grades panel.
+  const tabControls = 'a,button,[role=tab],li,span,div,dt,td';
+  function isSelected(tab) {
+    // An active dashboard panel may contain both tabs. Only the control or its item is relevant.
+    const selected = '.active,.selected,[aria-selected=true],[aria-current=true]';
+    return tab.matches(selected) || !!tab.parentElement?.closest('li,[role=tab]')?.matches(selected);
+  }
+  function localPanel(tab) {
+    const id = tab.getAttribute('aria-controls') || '';
+    const ref = tab.dataset.target || tab.dataset.bsTarget || (id ? '#'+id : tab.getAttribute('href') || '');
+    return ref.startsWith('#') && ref.length>1 ? tab.ownerDocument.getElementById(ref.slice(1)) : null;
+  }
   function homeTab(doc) {
-    const controls = 'a,button,[role=tab],li,span,div';
-    for (const item of doc.querySelectorAll(controls)) {
-      if (item.textContent.length > 40 || compact(item.textContent) !== '考试' || !visible(item)) continue;
+    for (const item of doc.querySelectorAll(tabControls)) {
+      if (item.textContent.length>40 || compact(item.textContent)!=='考试' || !visible(item)) continue;
       const tab = item.closest('a,button,[role=tab]') || item.querySelector('a,button,[role=tab]') || item;
-      if (label(tab)!=='考试' || tab.disabled || tab.closest('form,table,[aria-disabled=true]') || !visible(tab)) continue;
+      if (label(tab)!=='考试' || !visible(tab) || tab.disabled || tab.closest('[aria-disabled=true]')) continue;
+      // Some home pages enclose the entire dashboard in a form. Do not activate submit controls.
+      if ((tab.form && tab.type!=='button') || tab.hasAttribute('download') || tab.hasAttribute('formaction') ||
+          tab.getAttribute('target') || [tab.dataset.url,tab.dataset.href,tab.dataset.target,tab.dataset.bsTarget]
+            .some(url=>url && !url.startsWith('#'))) continue;
       const href = (tab.getAttribute('href') || '').trim();
-      if (tab.hasAttribute('download') || tab.hasAttribute('formaction') || tab.getAttribute('target') ||
-          [tab.dataset.url,tab.dataset.href].some(url=>url && !url.startsWith('#'))) continue;
       if (href && !/^(?:#[\w:.-]*|javascript:\s*(?:void\s*\(\s*0\s*\))?\s*;?)$/i.test(href)) continue;
-      let group;
-      for (let parent=tab.parentElement, level=0; parent && level<3; level++,parent=parent.parentElement) {
-        if (parent === doc.body || parent.textContent.length > 150) break;
-        if (Array.from(parent.querySelectorAll(controls)).some(e=>visible(e) && label(e)==='成绩')) {
-          group = parent;
-          break;
-        }
+      for (let group=tab.parentElement,depth=0;group && group!==doc.body && depth<6;group=group.parentElement,depth++) {
+        if (group.textContent.length>260) break;
+        const grade = Array.from(group.querySelectorAll(tabControls)).find(e=>visible(e) && label(e)==='成绩');
+        if (!grade) continue;
+        const gradeTab = grade.closest('a,button,[role=tab]') || grade.querySelector('a,button,[role=tab]') || grade;
+        const target = localPanel(tab);
+        if (target && target.contains(group)) break;
+        return {tab,group,target,gradeTab,grades:localPanel(gradeTab)};
       }
-      if (!group) continue;
-      const ref = tab.getAttribute('data-target') || tab.getAttribute('data-bs-target') ||
-        (tab.hasAttribute('aria-controls') ? '#'+tab.getAttribute('aria-controls') : href);
-      if (ref && !ref.startsWith('#') && ref!==href) continue;
-      const target = ref.startsWith('#') && ref.length>1 ? doc.getElementById(ref.slice(1)) : null;
-      if (target && (target === doc.body || target.contains(group))) continue;
-      return {tab,group,target};
     }
   }
 
-  function homePanel({group,target}) {
-    if (target) return visible(target) ? target : null;
-    // Some themes use an onclick handler and a sibling list instead of IDs.
-    for (let container=group,depth=0; container && container!==group.ownerDocument.body && depth<3; container=container.parentElement,depth++) {
-      const next = container.nextElementSibling;
-      if (next && !next.matches('a,button,nav') && visible(next)) {
-        const panes = Array.from(next.querySelectorAll('.tab-pane,[role=tabpanel]'));
-        if (!panes.length) return next;
-        const active = panes.find(p=>visible(p) && p.matches('.active,[aria-selected=true]'));
-        const shown = panes.filter(visible);
-        return active || (shown.length===1 ? shown[0] : null);
-      }
-      if (container.matches('section,.panel,.card')) break;
+  // Find the nearest list associated with this tab, even if headings and
+  // content have different wrapper depths or are separated by a toolbar.
+  function homePanel({group,target,grades}) {
+    if (target && visible(target)) return target;
+    for (let parent=group.parentElement; parent && parent!==group.ownerDocument.body; parent=parent.parentElement) {
+      const panes = Array.from(parent.querySelectorAll('.tab-pane,[role=tabpanel]')).filter(p=>
+        p!==grades && visible(p) && !p.contains(group) && (group.compareDocumentPosition(p)&4));
+      const active = panes.find(p=>p.matches('.active,[aria-selected=true]'));
+      if (active || panes.length===1) return active || panes[0];
+      if (parent.matches('section,.panel,.card')) break;
     }
+    return null;
   }
 
   function parseHomeLine(value) {
@@ -88,9 +93,8 @@
     return [match[1], match[2].trim(), match[3]+'('+match[4]+'-'+match[5]+')', match[6] || ''];
   }
 
-  function readHomePanel(panel) {
-    if (!panel || panel.querySelector('[aria-busy=true]') || panel.matches('[aria-busy=true]') ||
-        panel.querySelector('input[type=password]') || /学号|准考证号|考生姓名/.test(panel.innerText)) return;
+  function readHomePanel(panel, pair) {
+    if (!panel || panel.matches('[aria-busy=true]')) return;
     const rows = new Map();
     const add = row => {
       if (!row) return;
@@ -99,44 +103,62 @@
       budget -= id.length;
       rows.set(id,row);
     };
-    // Do not collect unrelated messages, grade rows or a student roster.
-    const items = panel.querySelectorAll('li,[role=listitem],p,dd,tr,a,[title],[aria-label],div,span');
-    for (const node of Array.from(items).slice(0,600)) {
-      if (!visible(node) || node.closest('form,nav,[aria-hidden=true],.nav-tabs') || node.querySelector('li,tr,p,[role=listitem]')) continue;
-      if (node.matches('tr') && node.cells.length !== 1) continue;
-      const value = node.innerText || node.textContent;
-      if (!value || value.length>520) continue;
-      const row = parseHomeLine(node.getAttribute('title')) || parseHomeLine(node.getAttribute('aria-label')) || parseHomeLine(value);
-      add(row);
-    }
-    if (!rows.size && !panel.querySelector('table,form,nav,ul,ol,[role=tabpanel]')) {
-      for (const line of panel.innerText.split(/\r?\n/).slice(0,151)) add(parseHomeLine(line));
+    // Only complete timetable lines leave the page. Never export body text or
+    // student rosters, even when the list is outside the expected tab panel.
+    const candidates = 'li,[role=listitem],p,dd,td,a,[title],[aria-label],div,span,pre';
+    const nodes = panel.querySelectorAll(candidates);
+    for (const node of [panel,...Array.from(nodes).slice(0,4000)]) {
+      if (pair && (!(pair.group.compareDocumentPosition(node)&4) || pair.group.contains(node) ||
+          pair.grades?.contains(node))) continue;
+      if (node.closest('nav,[hidden],[aria-hidden=true],[aria-busy=true],.nav-tabs,[role=tablist],.messages,.notice,.grades')) continue;
+      if (node.childElementCount > 35 || node.querySelector('li,tr,p,[role=listitem],ul,ol,table,form')) continue;
+      const text = node.textContent || '';
+      const full = node.getAttribute('title') || node.getAttribute('aria-label') || '';
+      if ((!/20\d\d/.test(text) && !/20\d\d/.test(full)) || !visible(node)) continue;
+      const container = node.closest('table,ul,ol,dl,[role=list],.tab-pane,[role=tabpanel]');
+      if (container && /学号|准考证号|考生姓名/.test(container.innerText)) continue;
+      if (node.closest('tr')?.cells.length>1) continue;
+      const heading = node.closest('section,.panel,.card')?.querySelector('h1,h2,h3,h4,.panel-title');
+      if (heading && /^(?:消息|通知|成绩|公告|成绩单|成绩查询)$/.test(label(heading))) continue;
+      const value = node.innerText || text;
+      const row = parseHomeLine(full) || parseHomeLine(value);
+      if (row) add(row);
+      else if (value.length<=38000 && /[\r\n]/.test(value)) {
+        for (const line of value.split(/[\r\n]+/).slice(0,151)) add(parseHomeLine(line));
+      }
     }
     if (budget<0 || rows.size>150) return result('limit');
     if (rows.size) return result('ready',{tables:[{headers:['学年学期','课程名称','考试时间','考试地点'],rows:Array.from(rows.values())}]});
   }
 
   for (const doc of docs.slice().reverse()) {
-    if (Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
+    if (!doc.body || Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
     const pair = homeTab(doc);
-    if (!pair) continue;
-    const {tab,group} = pair;
-    const selected = tab.matches('.active,[aria-selected=true]') || tab.closest('li')?.classList.contains('active');
-    if (!group.dataset.kezhiExamAt) {
-      group.dataset.kezhiExamAt = String(Date.now());
-      if (!selected) {
-        tab.scrollIntoView({block:'center',behavior:'auto'});
-        tab.click();
-        return result('exam-tab');
+    if (pair) {
+      const {tab,group,gradeTab} = pair;
+      const selected = isSelected(tab);
+      if (!manual && !group.dataset.kezhiExamAt) {
+        group.dataset.kezhiExamAt = String(Date.now());
+        if (!selected) {
+          tab.scrollIntoView({block:'center',behavior:'auto'});
+          tab.click();
+          return result('exam-tab');
+        }
       }
+      const panel = homePanel(pair);
+      const gradesActive = !selected && isSelected(gradeTab);
+      const home = gradesActive ? null : readHomePanel(panel) || readHomePanel(doc.body,pair);
+      if (home) return home;
+      if (manual) continue;
+      if (Date.now()-Number(group.dataset.kezhiExamAt) < 4500) return result('exam-tab');
+      if (!gradesActive && panel && /^(暂无(相关)?(数据|记录|考试(安排)?)|没有(查询到|相关)?(考试|记录|数据)|无考试安排)[！!。]?$/.test(compact(panel.innerText)))
+        return result('empty',{tables:[]});
+    } else if (manual || location.hostname==='jwgl.ndnu.edu.cn' ||
+               Array.from(doc.querySelectorAll('h1,h2,h3,.panel-title')).some(e=>personal.test(label(e)))) {
+      // A standalone list or an explicitly selected page may have no tab strip.
+      const home = readHomePanel(doc.body);
+      if (home) return home;
     }
-    const panel = homePanel(pair);
-    const home = readHomePanel(panel);
-    if (home) return home;
-    // Never treat the stale "no data" placeholder left by the grades tab as an immediate result.
-    if (Date.now()-Number(group.dataset.kezhiExamAt) < 4500) return result('exam-tab');
-    if (panel && /^(暂无(相关)?(数据|记录|考试(安排)?)|没有(查询到|相关)?(考试|记录|数据)|无考试安排)[！!。]?$/.test(compact(panel.innerText)))
-      return result('empty',{tables:[]});
   }
 
   // Mobile portals often render one labelled set of fields per exam instead of a table.
@@ -179,7 +201,7 @@
     const title = [doc.title, ...Array.from(doc.querySelectorAll('h1,h2,h3,.panel-title,.breadcrumb li:last-child'),label)].map(compact);
     const examPage = title.some(t=>t==='我的考试' || personal.test(t) || /考试安排|考试信息|考试查询|考场查询|考试时间查询/.test(t))
       || Array.from(doc.querySelectorAll('th')).some(th=>/^(考试时间|考试日期|考试地点|考场名称|考试科目)$/.test(headerName(th)));
-    if (examPage) {
+    if (examPage && !manual) {
       const query = Array.from(doc.querySelectorAll('button,input[type=button],a.btn')).find(e=>visible(e) && /^(查询|搜索|检索|查询考试安排)$/.test(label(e)));
       const yearSelect = doc.querySelector('select#xnm,select[name=xnm],select[name=xn]');
       const termSelect = doc.querySelector('select#xqm,select[name=xqm],select[name=xq]');
@@ -240,7 +262,7 @@
   }
   if (tables.length) return result('ready',{tables});
   if (empty) return result('empty',{tables:[]});
-  if (queried) return result('waiting');
+  if (manual || queried) return result('waiting');
   for (const doc of docs) {
     if (Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
     const anchors=Array.from(doc.querySelectorAll('a,button,[role=menuitem],[data-url]'));

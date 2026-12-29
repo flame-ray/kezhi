@@ -7,6 +7,7 @@ import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -16,6 +17,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.Locale
@@ -35,6 +37,7 @@ internal class SavedPortalRefresh(
 ) {
   private val handler = Handler(Looper.getMainLooper())
   private var view: WebView? = null
+  private var examViewport: FrameLayout? = null
   private var stopped = false
   private var checking = false
   private var submitted = false
@@ -44,7 +47,7 @@ internal class SavedPortalRefresh(
   private var navigationEpoch = 0
   private var lastNavigationAt = SystemClock.elapsedRealtime()
   private val visited = mutableSetOf<String>()
-  private val timeout = Runnable { finish(error = if (examTerm != null) "考试查询超时，请检查登录状态或设置考试页网址" else "自动刷新超时，请打开已保存的学校连接完成验证或重新选择课表页；原课表未修改") }
+  private val timeout = Runnable { finish(error = if (examTerm != null) examRead.failureMessage() else "自动刷新超时，请打开已保存的学校连接完成验证或重新选择课表页；原课表未修改") }
   private val poll = object : Runnable {
     override fun run() {
       if (stopped) return
@@ -74,8 +77,8 @@ internal class SavedPortalRefresh(
       }
       CookieManager.getInstance().setAcceptCookie(true)
       CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)
-      // Keep a real viewport for layout/table extraction, but never cover the app or take input.
-      webView.alpha = 0f
+      // A fully off-screen WebView can defer layout and lazy exam panels.
+      webView.alpha = if (examTerm != null) 1f else 0f
       webView.isFocusable = false
       webView.isClickable = false
       webView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -83,8 +86,25 @@ internal class SavedPortalRefresh(
       val density = activity.resources.displayMetrics.density
       val width = (360 * density).toInt()
       val height = (640 * density).toInt()
-      webView.translationX = -width.toFloat() - 10
-      root.addView(webView, ViewGroup.LayoutParams(width, height))
+      if (examTerm != null) {
+        // Keep the viewport in bounds behind the main app. The wrapper, not the page,
+        // suppresses all pixels and prevents touch or keyboard focus reaching the site.
+        val viewport = object : FrameLayout(activity) {
+          override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+        }.apply {
+          alpha = 0f
+          descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+          importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        examViewport = viewport
+        webView.translationX = 0f
+        webView.clearFocus()
+        viewport.addView(webView, ViewGroup.LayoutParams(width, height))
+        root.addView(viewport, 0, ViewGroup.LayoutParams(width, height))
+      } else {
+        webView.translationX = -width.toFloat() - 10
+        root.addView(webView, ViewGroup.LayoutParams(width, height))
+      }
       webView.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = navigation(request.url.toString())
         @Suppress("DEPRECATION")
@@ -126,7 +146,8 @@ internal class SavedPortalRefresh(
         pageLoading = false
         handler.post { checkPage() }
       } else {
-        navigate(scheduleUrl ?: loginUrl)
+        val start = scheduleUrl ?: if (examTerm != null) examRead.initialPage(loginUrl) else loginUrl
+        navigate(start)
       }
     } catch (_: Exception) { finish(error = "无法启动已保存连接，请打开学校登录页重试") }
   }
@@ -255,7 +276,7 @@ internal class SavedPortalRefresh(
       navigate(scheduleUrl)
       return
     }
-    val script = try { examScript } catch (_: Exception) { finish(error = "考试读取组件不可用"); return }
+    val script = try { examScript } catch (_: Exception) { finish(error = "考试读取组件不可用，请重新安装课织"); return }
     webView.evaluateJavascript("$script(" + term.year + "," + term.semester + "," + examRead.queried + ")") { raw ->
       if (!isCurrentPage(webView, epoch, page)) return@evaluateJavascript
       checking = false
@@ -278,15 +299,15 @@ internal class SavedPortalRefresh(
         }
       }
       val elapsed = now - lastNavigationAt
-      if (!stopped && !submitted && state == "waiting" && elapsed > 4_000) {
-        val next = examRead.nextPage(page, loginUrl, visited)
+      if (!stopped && state == "waiting" && elapsed > 4_000) {
+        val next = examRead.nextPage(page, loginUrl, visited, submitted)
         if (next != null) {
           navigate(next)
           return@evaluateJavascript
         }
       }
       if (!stopped && elapsed > 18_000) {
-        finish(error = "未找到可读取的考试安排，请在考试中心填写学校的个人考试查询页网址，或导入 ICS")
+        finish(error = examRead.failureMessage())
       }
     }
   }
@@ -302,6 +323,8 @@ internal class SavedPortalRefresh(
       webView.destroy()
     }
     view = null
+    examViewport?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    examViewport = null
     complete(snapshot, url, error)
   }
 }
@@ -310,24 +333,51 @@ internal class SavedPortalRefresh(
 internal class ExamPageRead {
   private var resumedPage: String? = null
   private var home: String? = null
+  private var postLoginHomeTried = false
+  private var inspected = false
+  private var scriptFailed = false
   private var tabOpened = false
   private var emptySince: Long? = null
   var queried = false
     private set
 
-  // Called only for a recently confirmed same-account view with no explicit exam URL.
-  fun resume(page: String, login: String) {
-    resumedPage = page
-    // Same signed-in entry as the desktop school session (src-tauri/src/lib.rs).
-    val ndnu = setOf("jwgl.ndnu.edu.cn")
-    val path = "/jwglxt/xtgl/index_initMenu.html"
-    if (SavedPortalPolicy.isAllowedUrl(login, ndnu) && SavedPortalPolicy.isAllowedUrl(page, ndnu)
-        && java.net.URI(page).path != path) home = "https://jwgl.ndnu.edu.cn" + path
+  // Same entry as the desktop session check. Never infer a home for another school.
+  private val ndnu = setOf("jwgl.ndnu.edu.cn")
+  private val homePath = "/jwglxt/xtgl/index_initMenu.html"
+  private fun schoolHome(login: String) = if (SavedPortalPolicy.isAllowedUrl(login, ndnu))
+    "https://jwgl.ndnu.edu.cn" + homePath else null
+
+  // Manual and periodic checks have no recently confirmed timetable WebView.
+  // Start with the saved session; only fall back to login if necessary.
+  fun initialPage(login: String): String {
+    home = schoolHome(login)
+    resumedPage = home
+    return home ?: login
   }
 
-  fun nextPage(page: String, login: String, visited: Set<String>): String? {
-    if (page != resumedPage || tabOpened || queried || login in visited) return null
-    val next = home?.takeUnless { it in visited }
+  fun resume(page: String, login: String) {
+    resumedPage = page
+    home = if (SavedPortalPolicy.isAllowedUrl(page, ndnu)) schoolHome(login) else null
+  }
+
+  fun nextPage(page: String, login: String, visited: Set<String>, submitted: Boolean = false): String? {
+    if (tabOpened || queried) return null
+    val target = home
+    if (submitted) {
+      // A successful login can land on a standalone timetable. Even if we visited
+      // the home before authentication, it is now worth trying once with the session.
+      if (target == null || postLoginHomeTried || !SavedPortalPolicy.isAllowedUrl(page, ndnu)) return null
+      postLoginHomeTried = true
+      return target.takeUnless { java.net.URI(page).path == homePath }
+    }
+    if (login in visited) return null
+    if (page != resumedPage) {
+      // The signed-in page may redirect to a language variant or another school view.
+      if (target == null || resumedPage != target || !SavedPortalPolicy.isAllowedUrl(page, ndnu)) return null
+      resumedPage = null
+      return login.takeUnless { it == page }
+    }
+    val next = target?.takeUnless { it in visited || java.net.URI(page).path == homePath }
     resumedPage = next
     return next ?: login
   }
@@ -335,10 +385,27 @@ internal class ExamPageRead {
   fun retryLogin(page: String, login: String, visited: Set<String>): Boolean =
     page == home && nextPage(page, login, visited) == login
 
-  fun pageChanged() { emptySince = null }
+  fun pageChanged() {
+    emptySince = null
+    inspected = false
+    scriptFailed = false
+  }
+
+  fun failureMessage(): String {
+    val reason = when {
+      !inspected -> "教务页面未能加载完成"
+      scriptFailed -> "教务页面读取失败"
+      tabOpened -> "已找到「考试」标签，但未读到考试列表"
+      queried -> "已查询考试，但未读到查询结果"
+      else -> "未找到个人考试入口"
+    }
+    return reason + "。请点「打开教务页」，切换到「考试」后读取当前页面"
+  }
 
   // The tab can still contain a search button, so selecting it must not consume the search.
   fun accept(state: String?, now: Long): Boolean {
+    inspected = true
+    scriptFailed = state.isNullOrBlank()
     if (state != "empty") emptySince = null
     when (state) {
       "exam-tab" -> tabOpened = true

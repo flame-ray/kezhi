@@ -109,14 +109,17 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       return
     }
     val uri = Uri.parse(args.url)
-    val host = uri.host?.lowercase(Locale.ROOT)
-    if (uri.scheme != "https" || host != args.allowedHost.lowercase(Locale.ROOT)) {
+    val host = args.allowedHost.lowercase(Locale.ROOT)
+    if (uri.scheme != "https" || uri.host?.lowercase(Locale.ROOT) != host ||
+        (args.mode == "exam-page" && (!validIdentifier(args.schoolId) || !validIdentifier(args.accountId) ||
+          !SavedPortalPolicy.isAllowedUrl(args.url, setOf(host))))) {
       invoke.reject("学校登录网址未通过安全校验")
       return
     }
 
     activity.runOnUiThread {
-      if (openingLogin || savedRefresh != null) {
+      if (openingLogin || savedRefresh != null ||
+          (dialog?.isShowing == true && (currentMode == "exam-page" || args.mode == "exam-page"))) {
         invoke.reject("正在切换学校账号，请稍后重试")
         return@runOnUiThread
       }
@@ -129,7 +132,10 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       val previousHosts = approvedLoginHosts.toSet() + (ownership.getStringSet("hosts", emptySet()) ?: emptySet())
       currentSchoolId = args.schoolId
       currentAccountId = args.accountId
-      currentMode = when (args.mode) { "selection" -> "selection"; "schedule-page" -> "schedule-page"; else -> "schedule" }
+      currentMode = when (args.mode) {
+        "selection", "schedule-page", "exam-page" -> args.mode
+        else -> "schedule"
+      }
       allowedHost = args.allowedHost.lowercase(Locale.ROOT)
       approvedLoginHosts.clear()
       approvedLoginHosts.add(allowedHost)
@@ -262,16 +268,26 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun status(invoke: Invoke) {
     activity.runOnUiThread {
-      val currentUrl = confirmedCurrentUrl.ifEmpty { loginWebView?.url ?: "" }
-      val cookieHeader = if (confirmedCookieHeader.isNotEmpty()) confirmedCookieHeader else readCookies(currentUrl)
       val response = JSObject().apply {
-        put("windowOpen", dialog?.isShowing == true || confirmed)
-        put("authenticated", confirmed && (currentMode == "selection" || currentMode == "schedule-page" || cookieHeader.isNotEmpty()))
-        put("cookieHeader", cookieHeader)
-        put("currentUrl", currentUrl)
-        put("userAgent", confirmedUserAgent.ifEmpty { loginWebView?.settings?.userAgentString ?: "Kezhi Android" })
+        put("schoolId", currentSchoolId)
+        put("mode", currentMode)
         put("accountId", currentAccountId)
         put("pageSnapshot", confirmedPageSnapshot)
+        if (currentMode == "exam-page") {
+          // The visible exam reader only returns the confirmed rows. Never send login data to the app.
+          put("windowOpen", dialog?.isShowing == true && !confirmed)
+          put("authenticated", confirmed)
+          put("currentUrl", confirmedCurrentUrl)
+          put("cookieHeader", "")
+        } else {
+          val currentUrl = confirmedCurrentUrl.ifEmpty { loginWebView?.url ?: "" }
+          val cookieHeader = confirmedCookieHeader.ifEmpty { readCookies(currentUrl) }
+          put("windowOpen", dialog?.isShowing == true || confirmed)
+          put("authenticated", confirmed && (currentMode == "selection" || currentMode == "schedule-page" || cookieHeader.isNotEmpty()))
+          put("cookieHeader", cookieHeader)
+          put("currentUrl", currentUrl)
+          put("userAgent", confirmedUserAgent.ifEmpty { loginWebView?.settings?.userAgentString ?: "Kezhi Android" })
+        }
       }
       invoke.resolve(response)
     }
@@ -281,6 +297,11 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   fun close(invoke: Invoke) {
     activity.runOnUiThread {
       dialog?.dismiss()
+      if (currentMode == "exam-page") {
+        confirmed = false
+        confirmedPageSnapshot = ""
+        confirmedCurrentUrl = ""
+      }
       invoke.resolve()
     }
   }
@@ -349,6 +370,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
 
       val nextDialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
       val timetableMode = currentMode != "selection"
+      val examMode = currentMode == "exam-page"
       val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Color.WHITE)
@@ -371,19 +393,32 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         setPadding(dp(10), 0, dp(8), 0)
       }
       val title = TextView(activity).apply {
-        text = if (currentMode == "selection") "学校选课学习" else "学校官方登录"
+        text = when (currentMode) {
+          "selection" -> "学校选课学习"
+          "exam-page" -> "导入教务考试"
+          else -> "学校官方登录"
+        }
         textSize = 16f
         setTextColor(Color.rgb(30, 33, 41))
       }
       val nextStatusText = TextView(activity).apply {
-        text = if (currentMode == "selection") "登录后进入选课页并查询一次" else "登录成功后可直接导入"
+        text = when (currentMode) {
+          "selection" -> "登录后进入选课页并查询一次"
+          "exam-page" -> "登录后打开个人考试列表，再点底部读取"
+          else -> "登录成功后可直接导入"
+        }
         textSize = 11f
         setTextColor(Color.rgb(113, 118, 132))
       }
       labels.addView(title)
       labels.addView(nextStatusText)
       val nextImportButton = Button(activity).apply {
-        text = when (currentMode) { "selection" -> "已进入选课页，完成学习"; "schedule-page" -> "导入当前课表"; else -> "导入课表" }
+        text = when (currentMode) {
+          "selection" -> "已进入选课页，完成学习"
+          "schedule-page" -> "导入当前课表"
+          "exam-page" -> "读取当前考试页"
+          else -> "导入课表"
+        }
         isAllCaps = false
         textSize = 14f
         setTextColor(Color.WHITE)
@@ -423,6 +458,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
 
       val webView = WebView(activity)
       var pageLoading = false
+      var pageEpoch = 0
       var lastAttemptUrl = url
       val loadProgress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
@@ -552,6 +588,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
           super.onPageStarted(view, url, favicon)
+          pageEpoch++
           pageLoadFailed = false
           pageLoading = true
           lastAttemptUrl = url
@@ -576,6 +613,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
 
         override fun onPageFinished(view: WebView, finishedUrl: String) {
           super.onPageFinished(view, finishedUrl)
+          if (view !== loginWebView || !nextDialog.isShowing) return
           pageLoading = false
           loadProgress.visibility = View.GONE
           updateBrowserControls()
@@ -633,6 +671,33 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       closeButton.setOnClickListener { nextDialog.dismiss() }
       nextImportButton.setOnClickListener {
         val currentUrl = webView.url ?: ""
+        if (examMode) {
+          if (pageLoading || pageLoadFailed || loginWebView !== webView || !nextDialog.isShowing ||
+              !SavedPortalPolicy.isAllowedUrl(currentUrl, setOf(allowedHost))) return@setOnClickListener
+          val epoch = pageEpoch
+          nextImportButton.isEnabled = false
+          nextStatusText.text = "正在读取当前页的个人考试安排…"
+          captureExamSnapshot(webView) { response ->
+            if (nextDialog !== dialog || !nextDialog.isShowing || loginWebView !== webView ||
+                pageLoading || pageLoadFailed || pageEpoch != epoch) return@captureExamSnapshot
+            if (currentUrl != webView.url) {
+              updateLoginState(webView.url.orEmpty())
+              return@captureExamSnapshot
+            }
+            val snapshot = VisibleExamPage.confirm(response, currentUrl, allowedHost)
+            if (snapshot == null) {
+              nextStatusText.text = VisibleExamPage.hint(response?.optString("state"))
+              nextStatusText.setTextColor(Color.rgb(183, 69, 50))
+              nextImportButton.isEnabled = true
+              return@captureExamSnapshot
+            }
+            confirmedCurrentUrl = snapshot.getString("pageUrl")
+            confirmedPageSnapshot = snapshot.toString()
+            confirmed = true
+            nextDialog.dismiss()
+          }
+          return@setOnClickListener
+        }
         val cookieHeader = readCookies(currentUrl)
         if (currentMode == "schedule-page") {
           if (pageLoadFailed || !isApprovedPage(Uri.parse(currentUrl))) return@setOnClickListener
@@ -687,7 +752,14 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         }
       }
       nextDialog.setOnDismissListener {
-        if (confirmed) {
+        if (dialog !== nextDialog) return@setOnDismissListener
+        if (examMode) {
+          // Dismiss releases the WebView even on success. Polling only needs the sanitized snapshot.
+          pendingNavigation?.dismiss()
+          pendingNavigation = null
+          (webView.parent as? ViewGroup)?.removeView(webView)
+          disposeDialog()
+        } else if (confirmed) {
           confirmedAt = SystemClock.elapsedRealtime()
         } else {
           loginWebView?.stopLoading()
@@ -695,7 +767,8 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
           loginWebView = null
         }
       }
-      root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
+      root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        if (examMode) ViewGroup.LayoutParams.WRAP_CONTENT else dp(64)))
       if (timetableMode) root.addView(loadProgress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
       root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
       if (timetableMode) {
@@ -729,12 +802,20 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
   }
 
   private fun updateLoginState(url: String) {
-    val ready = when (currentMode) { "selection" -> isLearnablePage(url); "schedule-page" -> isApprovedPage(Uri.parse(url)); else -> isLoggedIn(url, readCookies(url)) }
+    val ready = when (currentMode) {
+      "selection" -> isLearnablePage(url)
+      "schedule-page" -> isApprovedPage(Uri.parse(url))
+      "exam-page" -> SavedPortalPolicy.isAllowedUrl(url, setOf(allowedHost))
+      else -> isLoggedIn(url, readCookies(url))
+    }
     importButton?.visibility = if (currentMode != "selection" || ready) View.VISIBLE else View.GONE
     importButton?.isEnabled = ready && !pageLoadFailed
     statusText?.apply {
       text = if (currentMode == "selection") {
         if (ready) "请完成一次课程查询，再点击右侧按钮" else "请在下方登录并进入选课页"
+      } else if (currentMode == "exam-page") {
+        if (ready) "在教务首页点「成绩」旁的「考试」，等列表显示后再读取"
+        else "请完成登录并回到学校教务首页后读取"
       } else if (currentMode == "schedule-page") "请登录并打开课表页，再点底部导入 · ${Uri.parse(url).host.orEmpty()}"
       else if (ready) "已检测到登录，请点底部导入课表" else "请在下方完成登录，底部按钮将在登录后启用"
       setTextColor(if (ready) Color.rgb(42, 127, 105) else Color.rgb(113, 118, 132))
@@ -751,7 +832,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       uri.host?.lowercase(Locale.ROOT) in approvedLoginHosts
 
   private fun handleNavigation(view: WebView, uri: Uri): Boolean {
-    if (currentMode != "schedule-page") return uri.scheme != "https" || uri.host?.lowercase(Locale.ROOT) != allowedHost
+    if (currentMode != "schedule-page" && currentMode != "exam-page") return uri.scheme != "https" || uri.host?.lowercase(Locale.ROOT) != allowedHost
     if (isApprovedPage(uri)) return false
     val host = uri.host?.lowercase(Locale.ROOT)
     if (uri.scheme != "https" || host.isNullOrBlank() || uri.userInfo != null || uri.port !in listOf(-1, 443)) {
@@ -773,6 +854,24 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       .create()
     pendingNavigation?.show()
     return true
+  }
+
+  private fun captureExamSnapshot(webView: WebView, complete: (JSONObject?) -> Unit) {
+    val script = try { activity.assets.open("kezhi-exam-page.js").bufferedReader().use { it.readText() } }
+      catch (_: Exception) { complete(null); return }
+    // Manual mode never navigates or clicks a query. Validate the term in the app after reading.
+    val origin = JSONObject.quote("https://$allowedHost")
+    val read = """
+      (() => {
+        if (location.origin !== $origin) return null;
+        if (Array.from(document.querySelectorAll('input[type=password]')).some(el => el.getClientRects().length))
+          return JSON.stringify({state:'login'});
+        return (
+          $script
+        )(0,0,true,true);
+      })()
+    """.trimIndent()
+    webView.evaluateJavascript(read) { raw -> complete(SavedPortalPolicy.decode(raw)) }
   }
 
   private fun captureScheduleSnapshot(webView: WebView, complete: (String) -> Unit) {

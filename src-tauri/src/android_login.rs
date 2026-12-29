@@ -52,6 +52,10 @@ pub(crate) struct NativeLoginStatus {
     #[serde(default)]
     pub(crate) account_id: String,
     #[serde(default)]
+    pub(crate) school_id: String,
+    #[serde(default)]
+    pub(crate) mode: String,
+    #[serde(default)]
     pub(crate) current_url: String,
     #[serde(default)]
     pub(crate) page_snapshot: String,

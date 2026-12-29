@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ScheduleSnapshot } from '../domain/schedule';
 import type { SnapshotUpdate } from '../persistence/snapshotPersistence';
 import { getRuntimeCapabilities } from '../platform/runtime';
-import { fetchSchoolExams } from '../platform/tauriBridge';
+import { fetchSchoolExams, readExamsInBrowser } from '../platform/tauriBridge';
 import { DailySchoolCheck } from '../sync/dailySchoolCheck';
 import { connectionKey, loadSavedConnection } from '../sync/savedConnection';
 import { examScope, parseSchoolExams, reconcileSchoolExams, schoolExamUrl, type SchoolTerm } from './schoolExams';
@@ -12,7 +12,7 @@ function boundTerm({ schoolId, accountId, academicYear, semester }: ScheduleSnap
   return schoolId && accountId && academicYear && semester ? { schoolId, accountId, academicYear, semester } : undefined;
 }
 
-type Trigger = 'manual' | 'import' | 'daily';
+type Trigger = 'manual' | 'browser' | 'import' | 'daily';
 
 export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoScheduleRefresh, today, onConnect, notify }: {
   snapshotRef: RefObject<ScheduleSnapshot>;
@@ -30,6 +30,11 @@ export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoS
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [daily] = useState(() => new DailySchoolCheck(() => localStorage));
   useEffect(() => {
     setStatus('');
@@ -40,7 +45,7 @@ export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoS
 
   function current() {
     const active = boundTerm(snapshotRef.current);
-    return active && examScope(active) === scope;
+    return mounted.current && !!active && examScope(active) === scope;
   }
 
   function configure(key: string, value: boolean, imported: boolean) {
@@ -54,7 +59,8 @@ export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoS
 
   async function sync(trigger: Trigger, input = url) {
     if (!available || !ready || blocked || inFlight.current) return;
-    const manual = trigger === 'manual';
+    const browser = trigger === 'browser';
+    const manual = trigger === 'manual' || browser;
     if (!term) { if (manual) onConnect(); return; }
     if (!current() || (!manual && (!enabled || document.visibilityState !== 'visible'))) return;
     if (trigger === 'daily' && !daily.begin('exam:' + scope)) return;
@@ -65,18 +71,21 @@ export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoS
     try {
       const connection = await loadSavedConnection(term);
       if (!current()) return;
-      const target = schoolExamUrl(input, connection.loginUrl);
-      if (manual && target !== url) {
+      const target = browser ? undefined : schoolExamUrl(input, connection.loginUrl);
+      if (trigger === 'manual' && target !== undefined && target !== url) {
         saveExamUrl(scope, target);
         setRevision(n => n + 1);
       }
       // A confirmed import is a user action. It can retry a failed daily check after a fresh login.
       if (trigger !== 'daily') daily.begin('exam:' + scope, { manual: true });
-      setStatus('正在读取学校考试安排…');
+      setStatus(browser ? '在教务页点「考试」，看到列表后点「读取当前考试页」。' : '正在读取学校考试安排…');
       const original = snapshotRef.current.exams;
       requested = true;
-      const page = await fetchSchoolExams(term, target || undefined);
+      const page = browser
+        ? await readExamsInBrowser(term, connection.loginUrl, current)
+        : await fetchSchoolExams(term, target || undefined);
       if (!current()) return;
+      if (!page) { setStatus('已关闭教务页，原记录未修改'); return; }
       const connectionAfter = await loadSavedConnection(term);
       if (!current()) return;
       if (connectionKey(connectionAfter) !== connectionKey(connection)) throw new Error('学校连接已改变，请重新同步');
@@ -131,6 +140,7 @@ export function useSchoolExams({ snapshotRef, setSnapshot, ready, blocked, autoS
     toggle: (value: boolean) => configure(scope, value, false),
     afterImport: (imported: SchoolTerm, value: boolean) => configure(examScope(imported), value, true),
     run: (target?: string) => void sync('manual', target),
+    openBrowser: () => void sync('browser'),
   };
 }
 export type SchoolExamSync = ReturnType<typeof useSchoolExams>;

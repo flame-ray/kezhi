@@ -249,3 +249,13 @@
 .exam-sync-card details label:not(.switch-field) { display:grid; }
 .exam-sync-card input[type="url"] { width:100%; min-width:0; font-size:14px; padding:10px 12px; background:var(--native-well); color:var(--text); border:1px solid var(--native-rim); border-radius:14px; }
 .exam-sync-card .stats-link { font-size:14px; min-height:40px; }
+
+.exam-sync-options { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+.exam-sync-options small { flex:1 1 130px; font-size:12px; }
+.exam-sync-card .exam-open-page {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  min-height:42px; padding:0 15px; border-radius:23px; font-size:14px; font-weight:600;
+  color:var(--native-accent); background:color-mix(in srgb,var(--native-action) 13%,var(--native-well));
+}
+.exam-open-page svg { width:18px; height:18px; }
+.exam-open-page:disabled { opacity:.55; }

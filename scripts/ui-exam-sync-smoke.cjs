@@ -113,7 +113,88 @@ async function homeExamTab(browser) {
   return result;
 }
 
-async function application(browser,result,home) {
+async function visibleExamPage(browser) {
+  const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+  const list=Array.from({length:5},(_,i)=>
+    `<li><a>2026-2027-1-仿真课程${i+1}-2027-01-${20+i}(10:10-11:40)-D-T10${i+1}</a></li>`).join('');
+  await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<h1>我的考试</h1><ul>'+list+'</ul>'}));
+  await page.goto(origin+'/home');
+  const capture=async (manual=true)=>JSON.parse(await page.evaluate(source+(manual?'(0,0,true,true)':'(2026,1,false)')));
+  const setDocument=async html=>{
+    await page.setContent(html);
+    await page.evaluate(()=>{
+      window.actions=[];
+      for(const type of ['click','change','submit']) document.addEventListener(type,event=>{
+        event.preventDefault();
+        window.actions.push(event.type+':'+event.target.id);
+      },true);
+    });
+  };
+  const actions=()=>page.evaluate(()=>window.actions);
+  const assertPersonal=result=>{
+    assert.equal(result.state,'ready');
+    const rows=result.tables.flatMap(t=>t.rows);
+    assert.equal(rows.length,5);
+    for(let i=0;i<5;i++) assert.deepEqual(rows[i],['2026-2027-1','仿真课程'+(i+1),
+      '2027-01-'+(20+i)+'(10:10-11:40)','D-T10'+(i+1)]);
+    assert.doesNotMatch(JSON.stringify(result),/误收|隐藏|学号/);
+  };
+
+  // The grades and exam list can be several wrappers away from the tab strip, with no target ID.
+  await setDocument(`<section><h2>消息</h2><ul><li>2026-2027-1-消息误收-2027-01-02(14:00-15:00)-T-1</li></ul></section>
+    <section class="active"><header><div><div><div><ul class="nav nav-tabs" role="tablist">
+      <li class="active"><a id="grade" href="javascript:void(0)">成绩</a></li>
+      <li><a id="exam" href="javascript:void(0)">考试</a></li>
+    </ul></div></div></div></header><hr>
+    <div><div class="tab-content">
+      <div class="tab-pane active"><ul><li>2026-2027-1-成绩误收-2027-01-04(14:00-15:00)-T-2</li></ul></div>
+      <div class="tab-pane" hidden><ul>${list}</ul></div>
+    </div></div></section>`);
+  await page.evaluate(()=>{
+    const exam=document.getElementById('exam');
+    exam.onclick=()=>{
+      exam.parentElement.previousElementSibling.classList.remove('active');
+      exam.parentElement.classList.add('active');
+      const [grades,panel]=document.querySelectorAll('.tab-pane');
+      grades.classList.remove('active');
+      grades.hidden=true;
+      panel.classList.add('active');
+      panel.hidden=false;
+    };
+  });
+  assert.notEqual((await capture()).state,'ready','manual read never activates an inactive exam tab');
+  assert.deepEqual(await actions(),[]);
+  assert.equal((await capture(false)).state,'exam-tab');
+  assertPersonal(await capture(false));
+  assertPersonal(await capture());
+  assert.deepEqual(await actions(),['click:exam']);
+
+  await setDocument(`<h1>我的考试</h1><select id="xnm"><option>2025</option><option selected>2026</option></select>
+    <button id="search">查询</button><a id="other" href="#other">考试安排查询</a>
+    <ul>${list}<li hidden>2026-2027-1-隐藏-2027-01-05(10:00-11:00)-D-102</li>
+      <li style="visibility:hidden">2026-2027-1-隐藏-2027-01-06(10:00-11:00)-D-103</li></ul>`);
+  const result=await capture();
+  assertPersonal(result);
+  assert.deepEqual(await actions(),[]);
+
+  for (const html of [
+    '<h1>我的考试</h1><iframe src="https://outside.example/list"></iframe>',
+    '<h1>考试安排</h1><table>'+headers.replace('其他字段','学号')+cells+'</table>',
+    '<h1>我的考试</h1><p>暂无数据</p><button>查询</button>',
+    '<input type="password"><h1>考试安排</h1><ul>'+list+'</ul>',
+  ]) {
+    await setDocument(html);
+    const rejected=await capture();
+    assert.notEqual(rejected.state,'ready');
+    assert(!rejected.tables?.some(t=>t.rows.length));
+    assert.deepEqual(await actions(),[]);
+  }
+  await page.close();
+  console.log('PASS nonadjacent tabs, five visible exam rows, read-only manual capture, login and roster exclusion');
+  return result;
+}
+
+async function application(browser,result,home,visiblePage) {
   const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 Android Synthetic'});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -124,6 +205,18 @@ async function application(browser,result,home) {
     window.examPage=data;
     window.__TAURI_INTERNALS__={invoke:async(command,args)=>{
       if (command==='load_local_accounts') return [{id:'account',schoolId:'custom-school-example',label:'模拟账号',createdAt:'2026-10-01',loginUrl:'https://school.example/login'}];
+      if (command==='open_school_login') {
+        window.openRequest=args.request;
+        window.browserPolls=0;
+        return {windowLabel:'android-school-login',reused:false};
+      }
+      if (command==='school_login_status') {
+        window.statusRequest=args.request;
+        if (++window.browserPolls===1) return {windowOpen:true,authenticated:false,sessionCookieCount:0};
+        return {windowOpen:false,authenticated:!!window.confirmedExam,
+          pageSnapshot:window.confirmedExam && JSON.stringify(window.confirmedExam),sessionCookieCount:0};
+      }
+      if (command==='hide_school_login') return;
       if (command==='refresh_school_exams') {
         window.logs.push(args);
         if(window.pause) return new Promise(resolve=>{window.finish=()=>resolve(window.examPage);});
@@ -207,6 +300,22 @@ async function application(browser,result,home) {
   await card.getByText('同步考试',{exact:true}).click();
   await card.getByText('请完成验证码').waitFor();
   assert.equal(await page.evaluate(()=>window.saved.exams.length),1);
+  const open=card.getByRole('button',{name:'打开教务页',exact:true});
+  await open.click();
+  await card.getByText(/已关闭教务页/).waitFor();
+  const expected={schoolId:'custom-school-example',accountId:'account',purpose:'exam-page',loginUrl:origin+'/login'};
+  const session=await page.evaluate(()=>[window.openRequest,window.statusRequest]);
+  assert.deepEqual(session,[expected,expected]);
+  assert.equal(await page.evaluate(()=>window.saved.exams.length),1,'cancel preserves exams');
+  await page.evaluate(data=>{window.confirmedExam=data;},visiblePage);
+  await open.click();
+  await card.getByText('新增 5 场，更新 0 场').waitFor();
+  const captured=await page.evaluate(()=>window.saved.exams.filter(e=>e.title.startsWith('仿真课程')));
+  assert.equal(captured.length,5);
+  assert(captured.some(e=>e.date==='2027-01-20' && e.startTime==='10:10' && e.endTime==='11:40' && e.location==='D-T101'));
+  assert.equal(await page.evaluate(()=>window.saved.exams.length),6);
+  assert.equal(await page.evaluate(()=>window.logs.length),4,'visible read must not retry automatic sync');
+  console.log('PASS manual browser cancel, confirmed read without cookies and five exams added alongside existing data');
   await page.evaluate(()=>{window.verification=false;window.pause=true;});
   await card.getByText('同步考试',{exact:true}).click();
   await page.waitForFunction(()=>!!window.finish);
@@ -223,6 +332,6 @@ async function application(browser,result,home) {
 
 (async()=>{
   const browser=await chromium.launch({headless:true});
-  try {await application(browser,await school(browser),await homeExamTab(browser));}
+  try {await application(browser,await school(browser),await homeExamTab(browser),await visibleExamPage(browser));}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

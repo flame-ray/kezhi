@@ -9,7 +9,7 @@ export interface SchoolLoginRequest {
   accountId: string;
   loginUrl?: string;
   scheduleUrl?: string;
-  purpose?: "schedule" | "schedule-page" | "selection";
+  purpose?: "schedule" | "schedule-page" | "selection" | "exam-page";
 }
 
 export interface LoginWindowInfo {
@@ -71,6 +71,35 @@ export function fetchSchoolSchedule(request: ScheduleFetchRequest): Promise<Sche
 /** Reopen the stored page and log in natively when needed; never returns passwords or cached snapshots. */
 export function fetchSchoolExams(request: ScheduleFetchRequest, examUrl?: string) {
   return invoke<PortalPageSnapshot & { state: 'ready' | 'empty' }>('refresh_school_exams', { request, examUrl: examUrl ?? null });
+}
+
+/** Read only an explicitly confirmed exam result, never a cached timetable or browser cookies. */
+export async function readExamsInBrowser(
+  account: Pick<SchoolLoginRequest, 'schoolId' | 'accountId'>,
+  loginUrl: string,
+  current: () => boolean,
+) {
+  const request: SchoolLoginRequest = { schoolId:account.schoolId, accountId:account.accountId, loginUrl, purpose:'exam-page' };
+  await openSchoolLogin(request);
+  try {
+    while (current()) {
+      await new Promise<void>(resolve => window.setTimeout(resolve, 500));
+      if (!current()) return;
+      const state = await getSchoolLoginStatus(request);
+      if (state.authenticated && state.pageSnapshot) {
+        let page: Awaited<ReturnType<typeof fetchSchoolExams>>;
+        try { page = JSON.parse(state.pageSnapshot); }
+        catch { throw new Error('无法读取考试列表，请重新打开教务页'); }
+        if (page?.state !== 'ready' || !Array.isArray(page.tables) || !page.tables.some(table=>table.rows?.length))
+          throw new Error('没有读到个人考试，请在显示考试列表后重试');
+        return page;
+      }
+      if (!state.windowOpen) return;
+    }
+  } finally {
+    // Native close is scoped to this account and mode. The WebView may already be dismissed.
+    await hideSchoolLogin(request).catch(() => undefined);
+  }
 }
 
 export function refreshSavedSchoolPage(request: SchoolLoginRequest): Promise<PortalPageSnapshot> {

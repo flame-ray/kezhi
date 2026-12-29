@@ -1243,10 +1243,18 @@ async fn fetch_portal_resource(
 #[tauri::command]
 async fn open_school_login(
     app: tauri::AppHandle,
-    request: SchoolLoginRequest,
+    store: tauri::State<'_, ScheduleStore>,
+    mut request: SchoolLoginRequest,
 ) -> Result<LoginWindowInfo, String> {
-    let site = resolve_login_site(&request)?;
     let account_id = checked_identifier(&request.account_id, "账号")?;
+    if request.purpose.as_deref() == Some("exam-page") {
+        // A visible exam read must use the saved account's school, never an arbitrary target.
+        let saved = store.load_accounts()?.into_iter()
+            .find(|a| a.id == account_id && a.school_id == request.school_id)
+            .ok_or_else(|| "请先保存学校连接".to_string())?;
+        request.login_url = saved.login_url;
+    }
+    let site = resolve_login_site(&request)?;
     let url = checked_login_site_url(&site)?;
     app.state::<AndroidSchoolLogin<tauri::Wry>>()
         .open(AndroidLoginOpenRequest {
@@ -1272,7 +1280,8 @@ async fn prepare_school_session(
     let account_id = checked_identifier(&request.account_id, "账号")?;
     let login = app.state::<AndroidSchoolLogin<tauri::Wry>>();
     let status = login.status()?;
-    let reused = status.account_id == account_id && status.authenticated;
+    let reused = status.account_id == account_id && status.school_id == request.school_id
+        && status.mode != "exam-page" && status.authenticated;
     if !reused {
         let url = checked_login_site_url(&site)?;
         login.open(AndroidLoginOpenRequest {
@@ -1298,11 +1307,13 @@ async fn school_login_status(
     let _ = resolve_login_site(&request)?;
     let account_id = checked_identifier(&request.account_id, "账号")?;
     let status = app.state::<AndroidSchoolLogin<tauri::Wry>>().status()?;
-    let same_account = status.account_id == account_id;
+    let exam = request.purpose.as_deref() == Some("exam-page");
+    let same_account = status.account_id == account_id && status.school_id == request.school_id
+        && exam == (status.mode == "exam-page");
     Ok(LoginStatus {
         window_open: same_account && status.window_open,
         authenticated: same_account && status.authenticated
-            && (request.purpose.as_deref() == Some("schedule-page") || !status.cookie_header.is_empty()),
+            && (exam || request.purpose.as_deref() == Some("schedule-page") || !status.cookie_header.is_empty()),
         session_cookie_count: if same_account && !status.cookie_header.is_empty() {
             1
         } else {
@@ -1322,8 +1333,15 @@ async fn hide_school_login(
     request: SchoolLoginRequest,
 ) -> Result<(), String> {
     let _ = resolve_login_site(&request)?;
-    let _ = checked_identifier(&request.account_id, "账号")?;
-    app.state::<AndroidSchoolLogin<tauri::Wry>>().close()
+    let account_id = checked_identifier(&request.account_id, "账号")?;
+    let login = app.state::<AndroidSchoolLogin<tauri::Wry>>();
+    if request.purpose.as_deref() == Some("exam-page") {
+        let status = login.status()?;
+        if status.account_id != account_id || status.school_id != request.school_id || status.mode != "exam-page" {
+            return Ok(());
+        }
+    }
+    login.close()
 }
 
 #[cfg(target_os = "android")]

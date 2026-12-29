@@ -29,6 +29,69 @@ class SavedPortalPolicyTest {
   private val timetable = "$ndnu/kbcx/xskbcx_cxXskbcxIndex.html"
   private val home = "$ndnu/xtgl/index_initMenu.html"
 
+  @Test fun manualAndDailySyncStartAtTheSameOriginHomeWithoutARecentImport() {
+    val read = ExamPageRead()
+    assertEquals(home, read.initialPage(login))
+    assertTrue(read.retryLogin(home, login, setOf(home)))
+    assertFalse(read.retryLogin(home, login, setOf(home)))
+    assertNull(read.nextPage(login, login, setOf(home, login)))
+  }
+
+  @Test fun redirectsCannotTriggerRepeatedSignInOrCrossOriginHops() {
+    val read = ExamPageRead()
+    assertEquals(home, read.initialPage(login))
+    assertNull(read.nextPage("https://other.example.test/", login, setOf(home)))
+    assertEquals(login, read.nextPage("$home?lang=zh", login, setOf(home)))
+    val tried = setOf(home, login)
+    assertNull(read.nextPage(home, login, tried))
+    assertNull(read.nextPage("https://other.example.test/", login, tried, submitted = true))
+    assertEquals(home, read.nextPage(timetable, login, tried, submitted = true))
+    assertNull(read.nextPage(timetable, login, tried, submitted = true))
+    assertNull(read.nextPage(home, login, tried, submitted = true))
+  }
+
+  @Test fun authenticatedHomeOrActiveExamReadNeverRestarts() {
+    val read = ExamPageRead()
+    read.initialPage(login)
+    assertNull(read.nextPage("$home?lang=zh", login, setOf(home), submitted = true))
+    for (state in listOf("exam-tab", "queried")) {
+      val active = ExamPageRead()
+      active.initialPage(login)
+      active.accept(state, 100)
+      assertNull(active.nextPage(timetable, login, setOf(home), submitted = true))
+      assertNull(active.nextPage(home, login, setOf(home)))
+    }
+  }
+
+  @Test fun explicitExamTargetAndOtherSchoolsNeverUseTheNdnuHome() {
+    // A saved exam target bypasses both initialPage and resume.
+    assertNull(ExamPageRead().nextPage(timetable, login, setOf(timetable), submitted = true))
+    for (other in listOf("https://school.example.test/login", "https://jwgl.ndnu.edu.cn.evil.test/login",
+        "https://jwgl.ndnu.edu.cn:8443/login", "http://jwgl.ndnu.edu.cn/login")) {
+      val read = ExamPageRead()
+      assertEquals(other, read.initialPage(other))
+      assertNull(read.nextPage(timetable, other, setOf(other), submitted = true))
+    }
+  }
+
+  @Test fun errorsDescribeTheStageWithoutIncludingPageContent() {
+    val read = ExamPageRead()
+    read.initialPage(login)
+    assertTrue(read.failureMessage().contains("加载"))
+    read.accept(null, 1)
+    assertTrue(read.failureMessage().contains("读取失败"))
+    read.accept("waiting", 2)
+    assertTrue(read.failureMessage().contains("入口"))
+    read.accept("exam-tab", 3)
+    read.accept("waiting", 4)
+    assertTrue(read.failureMessage().contains("未读到考试列表"))
+    assertTrue(read.failureMessage().contains("打开教务页"))
+    assertFalse(read.failureMessage().contains("ndnu"))
+    val queried = ExamPageRead()
+    queried.accept("queried", 5)
+    assertTrue(queried.failureMessage().contains("查询结果"))
+  }
+
   @Test fun confirmedTimetableTriesSignedInHomeBeforeLoginOnlyOnce() {
     val read = ExamPageRead()
     val visited = mutableSetOf(timetable)

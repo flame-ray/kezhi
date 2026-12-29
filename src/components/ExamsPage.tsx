@@ -55,13 +55,19 @@ function ExamSyncCard({ sync }: { sync: SchoolExamSync }) {
     </div>
     {sync.status && <p role="status">{sync.status}</p>}
     {linked && !sync.busy && lastCheck && <small className="exam-check-time">上次检查 {lastCheck}</small>}
+    {linked && <div className="exam-sync-options">
+      <button type="button" className="exam-open-page" disabled={sync.blocked || sync.busy} onClick={sync.openBrowser}>
+        <Icon name="school" />打开教务页
+      </button>
+      <small>自动同步失败时，打开学校的考试列表，再点「读取当前考试页」。</small>
+    </div>}
     {linked && <details>
       <summary>同步设置</summary>
       <label className="switch-field"><input type="checkbox" checked={sync.enabled} disabled={sync.busy} onChange={e=>sync.toggle(e.target.checked)} /><span>每天自动同步考试</span></label>
       <p>在前台每天查询一次，不受课表自动刷新开关影响。手动添加的考试会保留。</p>
       <label>考试页网址（可选）<input type="url" autoComplete="off" value={input} maxLength={1900}
         onChange={e=>setInput(e.target.value)} placeholder="留空自动查找考试安排" /></label>
-      <p>教务首页有「成绩」「考试」两个标签时，网址留空，点「保存并同步」即可自动切到「考试」。</p>
+      <p>通常留空即可。需要指定个人考试查询页时，再填写与登录页同一网站的网址。</p>
       <button type="button" className="stats-link" disabled={sync.blocked || sync.busy} onClick={()=>sync.run(input)}>保存并同步</button>
     </details>}
   </section>;

@@ -4,6 +4,27 @@ use tauri::{plugin::{Builder, PluginHandle, TauriPlugin}, Manager, Runtime};
 #[cfg(target_os = "android")]
 struct AppActions<R: Runtime>(PluginHandle<R>);
 
+#[cfg(target_os = "android")]
+pub(crate) async fn android_update_action(
+    app: tauri::AppHandle,
+    command: &'static str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AppActions<tauri::Wry>>().0
+            .run_mobile_plugin(command, payload)
+            .map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn update_reminders(app: tauri::AppHandle, action: String) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    { android_update_action(app, "updateReminders", serde_json::json!({ "action": action })).await }
+    #[cfg(not(target_os = "android"))]
+    { let _ = (app, action); Err("后台版本提醒仅支持 Android".into()) }
+}
+
 #[tauri::command]
 pub(crate) async fn start_app_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "android")]

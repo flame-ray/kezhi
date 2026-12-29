@@ -1511,6 +1511,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_updates::check_app_update,
+            app_actions::update_reminders,
             app_actions::return_to_home,
             app_actions::start_app_update,
             app_actions::read_app_update,

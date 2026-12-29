@@ -1,5 +1,5 @@
 import { useSchoolExams } from "./exams/useSchoolExams";
-import { UpdateNotice } from "./components/UpdateNotice";
+import { UpdateNotice, UpdatePrompt } from "./components/UpdateNotice";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CourseDetails } from "./components/CourseDetails";
 import { ScheduleTools, type ScheduleTool } from './components/ScheduleTools';
@@ -24,7 +24,7 @@ import { ExportDialog } from "./components/ExportDialog";
 import { ImportWizard } from "./components/ImportWizard";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { UpdateDialog } from "./components/UpdateDialog";
-import { useReleaseCheck } from './updates/useReleaseCheck';
+import { useUpdateDialog } from './updates/useUpdateDialog';
 import { SchoolConnectionCard } from './components/SchoolConnectionCard';
 import { ExamEditorDialog } from "./components/ExamEditorDialog";
 import { ExamCalendarImportDialog } from './components/ExamCalendarImportDialog';
@@ -116,8 +116,7 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [updateOpen, setUpdateOpen] = useState<'details' | 'install'>();
-  const releaseCheck = useReleaseCheck();
+  const { releaseCheck, updateOpen, setUpdateOpen } = useUpdateDialog(storageReady);
   const [editingExam, setEditingExam] = useState<ExamRecord | 'new'>();
   const [examImportOpen, setExamImportOpen] = useState(false);
   const [deletedExam, setDeletedExam] = useState<ExamRecord>();
@@ -471,7 +470,7 @@ export function App() {
           </div>
         </header>
 
-        {releaseCheck.newRelease && <UpdateNotice release={releaseCheck.newRelease}
+        {updateOpen !== 'prompt' && releaseCheck.newRelease && <UpdateNotice release={releaseCheck.newRelease}
           onDetails={() => setUpdateOpen('details')} onInstall={capabilities.platform === 'android' ? () => setUpdateOpen('install') : undefined} />}
 
         {schedulePage && syncing && <p className="refresh-progress life-note" role="status">{syncStage}</p>}
@@ -578,7 +577,12 @@ export function App() {
       )}
       </Presence>
 
-      <Presence>{updateOpen && <UpdateDialog releaseCheck={releaseCheck} startImmediately={updateOpen === 'install'} onClose={() => setUpdateOpen(undefined)} />}</Presence>
+      <Presence>
+        {updateOpen === 'prompt'
+          ? releaseCheck.newRelease && <UpdatePrompt release={releaseCheck.newRelease} onLater={() => setUpdateOpen(undefined)}
+              onDetails={() => setUpdateOpen('details')} onInstall={() => setUpdateOpen('install')} />
+          : updateOpen && <UpdateDialog releaseCheck={releaseCheck} startImmediately={updateOpen === 'install'} onClose={() => setUpdateOpen(undefined)} />}
+      </Presence>
       <Presence>{lifeOpen === 'departure' && <DepartureDialog courses={effectiveCourses} preset={preset} calendar={calendar} tasks={assignments} schoolId={snapshot.schoolId} onClose={() => setLifeOpen(undefined)} onAssignments={() => setLifeOpen('assignments')} onLocation={course => {
         if (snapshot.schoolId === 'ndnu') openCourseLocation(course);
         else setToast(`当前学校地图尚未收录 · 教室：${course.location}`);

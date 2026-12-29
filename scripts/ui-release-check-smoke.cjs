@@ -13,9 +13,22 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1425';
         window.checkNowTime = Date.UTC(2026,10,4,12);
         window.Date = class extends RealDate { constructor(...args) { super(...(args.length ? args : [window.checkNowTime])); } static now() { return window.checkNowTime; } };
         window.checkCalls = 0; window.fakeVisible = true;
+        window.Notification = class {
+          static get permission(){return window.permission||'denied';}
+          static async requestPermission(){return this.permission;}
+        };
         Object.defineProperty(document,'visibilityState',{get:() => window.fakeVisible ? 'visible' : 'hidden',configurable:true});
         window.fakeRelease = {draft:false,prerelease:false,tag_name:'v19.0.0',html_url:'https://github.com/flame-ray/kezhi/releases/tag/v19.0.0',published_at:'2026-11-04T00:00:00Z',body:'synthetic notes',assets:[{name:'Kezhi-19.0.0-arm64.apk',size:23000000}]};
-        if(platform !== 'web') window.__TAURI_INTERNALS__ = {invoke:async command => {
+        if(platform !== 'web') window.__TAURI_INTERNALS__ = {invoke:async (command,args) => {
+          if(command==='plugin:notification|is_permission_granted')return true;
+          if(command==='update_reminders'){
+            if(platform!=='android')throw Error('non-Android notification request');
+            if(args.action==='enable')window.optedIn=true;
+            if(args.action==='disable')window.optedIn=false;
+            const opened=!!window.pendingAlert;
+            window.pendingAlert=false;
+            return {enabled:!!window.optedIn,permitted:true,opened,latest:opened?window.fakeRelease:undefined};
+          }
           if(command !== 'check_app_update') throw new Error('Unexpected command '+command);
           window.checkCalls++;
           if(window.checkDeferred) return new Promise(resolve=>window.resolveCheck=resolve);
@@ -30,7 +43,7 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1425';
           const {createElement: h, useEffect}=(await import('/node_modules/.vite/deps/react.js')).default;
           const {createRoot}=(await import('/node_modules/.vite/deps/react-dom_client.js')).default;
           const {useReleaseCheck}=await import('/src/updates/useReleaseCheck.ts');
-          function Harness(){ const state=useReleaseCheck(); useEffect(()=>{window.releaseCheck=state;}); return h('div',null,'release check harness'); }
+          function Harness(){ const state=useReleaseCheck(()=>{window.detailsOpened=(window.detailsOpened||0)+1;}); useEffect(()=>{window.releaseCheck=state;}); return h('div',null,'release check harness'); }
           const container=document.createElement('div');document.body.append(container);createRoot(container).render(h(Harness));
         });
         await page.waitForFunction(()=>!!window.releaseCheck);
@@ -43,12 +56,26 @@ const base = process.env.KEZHI_UI_URL || 'http://127.0.0.1:1425';
     assert.equal(await page.evaluate(()=>window.releaseCheck.newRelease.version),'19.0.0');
     const foreground=async()=>{await page.evaluate(()=>{window.fakeVisible=false;document.dispatchEvent(new Event('visibilitychange'));window.fakeVisible=true;document.dispatchEvent(new Event('visibilitychange'));});await page.waitForTimeout(100);};
     await foreground();assert.equal(await page.evaluate(()=>window.checkCalls),1);
-    await page.evaluate(()=>{window.checkNowTime+=86400000;window.checkFails=true;});await foreground();
+    await page.evaluate(()=>{window.checkNowTime+=3600000;window.checkFails=true;});await foreground();
     assert.equal(await page.evaluate(()=>window.checkCalls),2);assert.match(await page.evaluate(()=>window.releaseCheck.error),/合成网络失败/);
     await foreground();assert.equal(await page.evaluate(()=>window.checkCalls),2);
-    await page.evaluate(()=>{window.checkNowTime+=3660000;window.checkFails=false;});await foreground();
+    await page.evaluate(()=>{window.checkNowTime+=900000;window.checkFails=false;});await foreground();
     assert.equal(await page.evaluate(()=>window.checkCalls),3);assert.equal(await page.evaluate(()=>window.releaseCheck.error),undefined);
-    console.log('PASS Android first check, daily throttle, failed-check cooldown and foreground retry');
+    await page.evaluate(()=>window.releaseCheck.reminders.toggle(true));
+    await page.waitForFunction(()=>window.releaseCheck.reminders.error?.includes('允许课织'));
+    assert.equal(await page.evaluate(()=>window.releaseCheck.reminders.enabled),false);
+    await page.evaluate(()=>{window.permission='granted';window.releaseCheck.reminders.toggle(true);});
+    await page.waitForFunction(()=>window.releaseCheck.reminders.enabled,null,{timeout:3000});
+    await page.evaluate(()=>{
+      window.pendingAlert=true;
+      window.fakeRelease={...window.fakeRelease,tag_name:'v20.0.1',html_url:'https://github.com/flame-ray/kezhi/releases/tag/v20.0.1'};
+      window.dispatchEvent(new Event('kezhi-update-open'));
+    });
+    await page.waitForFunction(()=>window.detailsOpened===1 && window.releaseCheck.newRelease?.version==='20.0.1');
+    assert.equal(await page.evaluate(()=>window.checkCalls),3);
+    await page.evaluate(()=>window.releaseCheck.reminders.toggle(false));
+    await page.waitForFunction(()=>!window.releaseCheck.reminders.enabled);
+    console.log('PASS same-day recheck, cooldown, notification opt-in and tap opens cached update without download');
     await page.evaluate(()=>window.releaseCheck.setEnabled(false));await page.waitForTimeout(50);await mount();await page.waitForTimeout(2800);
     assert.equal(await page.evaluate(()=>window.checkCalls),0);assert.equal(await page.evaluate(()=>window.releaseCheck.enabled),false);
     await page.evaluate(()=>window.releaseCheck.checkNow());assert.equal(await page.evaluate(()=>window.checkCalls),1);

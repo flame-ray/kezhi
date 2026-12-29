@@ -1,5 +1,13 @@
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub(crate) async fn check_app_update(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    crate::app_actions::android_update_action(app, "checkAppUpdate", serde_json::Value::Null).await
+}
+
+#[cfg(not(target_os = "android"))]
 use std::time::Duration;
 
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub(crate) async fn check_app_update() -> Result<serde_json::Value, String> {
     let client = reqwest::Client::builder()

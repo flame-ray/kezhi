@@ -148,9 +148,19 @@ export function UpdateDialog({ onClose, releaseCheck, startImmediately = false }
       {releaseCheck?.available ? <section className="settings-section">
         <label className="switch-field">
           <input type="checkbox" checked={releaseCheck.enabled} onChange={event => releaseCheck.setEnabled(event.target.checked)} />
-          <span>每天自动检查软件新版</span>
+          <span>打开应用时检查新版</span>
         </label>
-        <p>仅在 Android 应用处于前台时检查，每天成功一次；失败后至少间隔 1 小时。不会自动下载或安装，手动检查可随时重试。</p>
+        <p>启动时立即检查，有新版就弹窗提示，无需系统通知权限。点击“稍后再说”后，本次使用不再重复提示。</p>
+        {releaseCheck.reminders && <>
+          <label className="switch-field">
+            <input type="checkbox" checked={releaseCheck.reminders.enabled} disabled={releaseCheck.reminders.busy}
+              onChange={event => releaseCheck.reminders?.toggle(event.target.checked)} />
+            <span>后台检查并发送新版通知</span>
+          </label>
+          <p>约每 3 小时检查一次，同一版本只提醒一次。系统省电可能延迟通知。仅查询版本，不自动下载安装。</p>
+          {releaseCheck.reminders.enabled && !releaseCheck.reminders.permitted && <small>系统通知已关闭，请在系统设置中允许课织发送软件更新通知。</small>}
+          {releaseCheck.reminders.error && <small role="alert">{releaseCheck.reminders.error}</small>}
+        </>}
         {releaseCheck.checking && !busy && <small>正在自动检查新版…</small>}
       </section> : <p>当前平台仅手动检查软件更新，不会自动联网检查、下载或安装。</p>}
       {releaseCheck && <small>{releaseCheck.lastCheckedAt

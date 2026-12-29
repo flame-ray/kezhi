@@ -2,7 +2,8 @@ import { OFFICIAL_RELEASES_URL, parseRelease, type ReleaseInfo } from './release
 import type { RuntimePlatform } from '../platform/runtime';
 
 export const RELEASE_CHECK_STORAGE_KEY = 'kezhi.updates.check.v1';
-export const RELEASE_RETRY_MS = 60 * 60 * 1000;
+export const RELEASE_RECHECK_MS = 60 * 60 * 1000;
+export const RELEASE_RETRY_MS = 15 * 60 * 1000;
 export interface ReleaseCheckPreferences {
   enabled: boolean;
   lastSuccessAt?: string;
@@ -11,7 +12,6 @@ export interface ReleaseCheckPreferences {
   latest?: ReleaseInfo;
 }
 const dateString = (value: unknown): value is string => typeof value === 'string' && value.length <= 40 && Number.isFinite(Date.parse(value));
-const localDay = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
 export function parseReleaseCheckPreferences(value: unknown): ReleaseCheckPreferences {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { enabled: true };
@@ -32,15 +32,14 @@ export function parseReleaseCheckPreferences(value: unknown): ReleaseCheckPrefer
   };
 }
 
-/** Local calendar days; a clock rollback must not disable checks indefinitely. */
-export function shouldAutomaticallyCheck(platform: RuntimePlatform, state: ReleaseCheckPreferences, now = new Date()): boolean {
+/** Cold starts always check. Debounce rapid task switching separately from the periodic timer. */
+export function shouldAutomaticallyCheck(platform: RuntimePlatform, state: ReleaseCheckPreferences, now = new Date(), trigger: 'launch' | 'resume' | 'timer' = 'timer'): boolean {
   if (platform !== 'android' || !state.enabled) return false;
-  const successful = state.lastSuccessAt ? new Date(state.lastSuccessAt) : undefined;
-  if (successful && successful <= now && localDay(successful) === localDay(now)) return false;
-  const attempted = state.lastAttemptAt ? Date.parse(state.lastAttemptAt) : NaN;
-  const elapsed = now.getTime() - attempted;
-  // Throttle failed attempts, including when midnight occurs during the cooldown.
-  const lastAttemptWasNotSuccessful = !!state.error || !successful || attempted > successful.getTime();
-  if (lastAttemptWasNotSuccessful && Number.isFinite(attempted) && elapsed >= 0 && elapsed < RELEASE_RETRY_MS) return false;
-  return true;
+  if (trigger === 'launch') return true;
+  const success = Date.parse(state.lastSuccessAt ?? '');
+  const attempt = Date.parse(state.lastAttemptAt ?? '');
+  const failed = Number.isFinite(attempt) && (state.error || !Number.isFinite(success) || attempt > success);
+  const elapsed = now.getTime() - (failed ? attempt : success);
+  const delay = trigger === 'resume' ? 60_000 : failed ? RELEASE_RETRY_MS : RELEASE_RECHECK_MS;
+  return !Number.isFinite(elapsed) || elapsed < 0 || elapsed >= delay;
 }

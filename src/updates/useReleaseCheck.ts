@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useUpdateReminders } from './useUpdateReminders';
 import { version } from '../../package.json';
 import { getRuntimeCapabilities } from '../platform/runtime';
 import { checkRelease } from '../platform/updates';
@@ -13,6 +14,7 @@ export interface ReleaseCheckState {
   lastCheckedAt?: string;
   error?: string;
   newRelease?: ReleaseInfo;
+  reminders?: ReturnType<typeof useUpdateReminders>;
   checkNow: (signal?: AbortSignal) => Promise<ReleaseInfo>;
 }
 function loadPreferences(): ReleaseCheckPreferences {
@@ -24,7 +26,7 @@ function loadPreferences(): ReleaseCheckPreferences {
 function abortError() { return new DOMException('检查已取消', 'AbortError'); }
 
 /** Metadata only. Never downloads, installs, prompts for permissions, or runs in background. */
-export function useReleaseCheck(): ReleaseCheckState {
+export function useReleaseCheck(openDetails?: () => void): ReleaseCheckState {
   const { platform } = getRuntimeCapabilities();
   const available = platform === 'android';
   const [preferences, setPreferences] = useState(loadPreferences);
@@ -41,6 +43,15 @@ export function useReleaseCheck(): ReleaseCheckState {
     catch { setStorageError('更新偏好未能保存，重启后可能恢复原设置，请检查本机存储空间。'); }
   }, []);
 
+  const reminders = useUpdateReminders(available, (release, opened) => {
+    if (!isNewerVersion(release.version, version)) return;
+    const current = preferencesRef.current.latest;
+    if (!current || isNewerVersion(release.version, current.version)) {
+      save(old => ({ ...old, latest: release }));
+    }
+    if (opened) openDetails?.();
+  });
+
   const run = useCallback(async (automatic: boolean, signal?: AbortSignal): Promise<ReleaseInfo> => {
     if (signal?.aborted) throw abortError();
     active.current?.controller.abort();
@@ -50,7 +61,6 @@ export function useReleaseCheck(): ReleaseCheckState {
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });
     setChecking(true);
-    if (automatic) save(old => ({ ...old, lastAttemptAt: new Date().toISOString() }));
     try {
       const release = await checkRelease(controller.signal);
       if (!mounted.current || controller.signal.aborted || active.current !== request) throw abortError();
@@ -81,20 +91,26 @@ export function useReleaseCheck(): ReleaseCheckState {
   }, []);
   useEffect(() => {
     if (!available || !preferences.enabled) return;
-    const check = () => {
-      if (document.visibilityState !== 'visible' || active.current || !shouldAutomaticallyCheck(platform, preferencesRef.current)) return;
-      void run(true).catch(() => undefined); // Automatic errors belong in the update screen, not a blocking toast.
+    let starting = true;
+    const check = (trigger: 'resume' | 'timer') => {
+      if (document.visibilityState !== 'visible' || (active.current && !active.current.controller.signal.aborted)) return;
+      if (!shouldAutomaticallyCheck(platform, preferencesRef.current, new Date(), starting ? 'launch' : trigger)) return;
+      starting = false;
+      void run(true).catch(() => undefined);
     };
     const visibility = () => {
-      if (document.visibilityState === 'visible') check();
-      else if (active.current?.automatic) active.current.controller.abort();
+      if (document.visibilityState === 'visible') check('resume');
+      else if (active.current?.automatic) {
+        active.current.controller.abort();
+        starting = true; // Retry interrupted requests when the app is visible again.
+      }
     };
-    const initial = window.setTimeout(check, 2500);
-    const interval = window.setInterval(check, 15 * 60 * 1000);
+    const initial = window.setTimeout(() => check('resume'), 0);
+    const interval = window.setInterval(() => check('timer'), 15 * 60 * 1000);
     document.addEventListener('visibilitychange', visibility);
     return () => { window.clearTimeout(initial); window.clearInterval(interval); document.removeEventListener('visibilitychange', visibility); if (active.current?.automatic) active.current.controller.abort(); };
   }, [available, platform, preferences.enabled, run]);
 
   const newRelease = useMemo(() => preferences.latest && isNewerVersion(preferences.latest.version, version) ? preferences.latest : undefined, [preferences.latest]);
-  return { available, enabled: available && preferences.enabled, setEnabled, checking, lastCheckedAt: preferences.lastSuccessAt, error: storageError ?? preferences.error, newRelease, checkNow };
+  return { available, reminders, enabled: available && preferences.enabled, setEnabled, checking, lastCheckedAt: preferences.lastSuccessAt, error: storageError ?? preferences.error, newRelease, checkNow };
 }

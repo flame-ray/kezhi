@@ -61,29 +61,25 @@ internal class AppUpdateDownload(
       try {
         require(Build.SUPPORTED_ABIS.contains("arm64-v8a")) { "此设备不支持当前安装包架构" }
         partial.delete(); completed.delete()
-        val metadata = request("https://api.github.com/repos/flame-ray/kezhi/releases/latest", false)
-        val body = metadata.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-          val text = StringBuilder(); val buffer = CharArray(8192)
-          while (true) { val count = reader.read(buffer); if (count < 0) break; require(text.length + count <= 524288) { "更新信息过大" }; text.append(buffer, 0, count) }
-          text.toString()
+        val source = AppReleaseSource(openConnection, { cancelled.get() }) { connection ->
+          synchronized(lock) { activeConnection = connection }
         }
-        metadata.disconnect(); synchronized(lock) { activeConnection = null }
-        val asset = AppUpdatePolicy.asset(JSONObject(body))
+        val asset = AppUpdatePolicy.asset(source.latest())
         val expectedSize = asset.size; val expectedHash = asset.sha256
         if (cancelled.get()) throw InterruptedException()
         synchronized(lock) { version = asset.version; total = expectedSize; state = "downloading" }
-        val connection = request(asset.url, true)
         val hash = MessageDigest.getInstance("SHA-256")
-        connection.inputStream.use { input -> partial.outputStream().buffered().use { output ->
-          val buffer = ByteArray(64 * 1024)
-          while (true) {
-            if (cancelled.get()) throw InterruptedException()
-            val count = input.read(buffer); if (count < 0) break
-            synchronized(lock) { downloaded += count; require(downloaded <= expectedSize) { "安装包大小不匹配" } }
-            hash.update(buffer, 0, count); output.write(buffer, 0, count)
-          }
-        } }
-        connection.disconnect(); synchronized(lock) { activeConnection = null }
+        source.request(asset.url) { connection ->
+          connection.inputStream.use { input -> partial.outputStream().buffered().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+              if (cancelled.get()) throw InterruptedException()
+              val count = input.read(buffer); if (count < 0) break
+              synchronized(lock) { downloaded += count; require(downloaded <= expectedSize) { "安装包大小不匹配" } }
+              hash.update(buffer, 0, count); output.write(buffer, 0, count)
+            }
+          } }
+        }
         if (cancelled.get()) throw InterruptedException()
         publish("verifying")
         require(partial.length() == expectedSize && hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == expectedHash) { "安装包校验失败，请重新下载" }
@@ -99,26 +95,6 @@ internal class AppUpdateDownload(
         if (cancelled.get() || error is InterruptedException) publish("cancelled") else publish("error", AppUpdatePolicy.errorMessage(error))
       }
     }
-  }
-
-  private fun request(address: String, redirects: Boolean): HttpURLConnection {
-    var current = address
-    repeat(6) {
-      if (cancelled.get()) throw InterruptedException()
-      val url = URL(current)
-      require(AppUpdatePolicy.trustedUrl(url, redirects)) { "更新服务器地址无效" }
-      val connection = openConnection(url)
-      connection.instanceFollowRedirects = false; connection.connectTimeout = 15000; connection.readTimeout = 30000
-      connection.setRequestProperty("User-Agent", "Kezhi-Android-Updater")
-      synchronized(lock) {
-        if (cancelled.get()) throw InterruptedException()
-        activeConnection = connection
-      }
-      val code = connection.responseCode
-      if (code in 300..399 && redirects) { val next = connection.getHeaderField("Location") ?: error("下载重定向无效"); current = URL(url, next).toString(); connection.disconnect() }
-      else { require(code in 200..299) { "更新服务暂不可用（$code）" }; return connection }
-    }
-    error("下载重定向过多")
   }
 
   private fun verifyPackage(file: File, expectedVersion: String) {

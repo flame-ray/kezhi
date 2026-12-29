@@ -10,16 +10,29 @@ describe('automatic software check policy', () => {
     expect(shouldAutomaticallyCheck('android', { enabled: false }, date(4))).toBe(false);
     expect(shouldAutomaticallyCheck('android', { enabled: true }, date(4))).toBe(true);
   });
-  it('checks successfully only once each local calendar day', () => {
-    expect(shouldAutomaticallyCheck('android', { enabled:true, lastSuccessAt:iso(4,0) },date(4,23,59))).toBe(false);
-    expect(shouldAutomaticallyCheck('android', { enabled:true, lastSuccessAt:iso(4,23,55), lastAttemptAt:iso(4,23,55) },date(5,0))).toBe(true);
+  it('always checks an enabled Android cold start and debounces rapid resumes', () => {
+    const recent = { enabled: true, lastSuccessAt: iso(4, 8, 20) };
+    const failed = { ...recent, lastAttemptAt: iso(4, 8, 20), error: '网络错误' };
+    for (const state of [recent, failed]) {
+      expect(shouldAutomaticallyCheck('android', state, date(4, 8, 20), 'launch')).toBe(true);
+      expect(shouldAutomaticallyCheck('android', state, date(4, 8, 20), 'resume')).toBe(false);
+      expect(shouldAutomaticallyCheck('android', state, date(4, 8, 21), 'resume')).toBe(true);
+    }
+    expect(shouldAutomaticallyCheck('android', {enabled:false}, date(4), 'launch')).toBe(false);
+    expect(shouldAutomaticallyCheck('windows', recent, date(4), 'launch')).toBe(false);
   });
-  it('cools down failed attempts for one hour, including across midnight', () => {
-    const state = { enabled:true, lastAttemptAt:iso(4,23,45), error:'网络错误' };
-    expect(shouldAutomaticallyCheck('android',state,date(5,0,44))).toBe(false);
-    expect(shouldAutomaticallyCheck('android',state,date(5,0,45))).toBe(true);
-    expect(shouldAutomaticallyCheck('android',{...state,lastSuccessAt:iso(3)},date(5,0,44))).toBe(false);
-    expect(RELEASE_RETRY_MS).toBe(3600000);
+  it('finds later releases the same day, without checking on every resume', () => {
+    const state = { enabled:true, lastSuccessAt:iso(4,8,20) };
+    expect(shouldAutomaticallyCheck('android', state, date(4,9,19))).toBe(false);
+    expect(shouldAutomaticallyCheck('android', state, date(4,9,20))).toBe(true);
+    expect(shouldAutomaticallyCheck('android', {enabled:true,lastSuccessAt:iso(4,23,55)},date(5,0))).toBe(false);
+  });
+  it('retries a failed check after 15 minutes regardless of a previous success', () => {
+    const state = { enabled:true, lastAttemptAt:iso(4,23,55), error:'网络错误' };
+    expect(shouldAutomaticallyCheck('android',state,date(5,0,9))).toBe(false);
+    expect(shouldAutomaticallyCheck('android',state,date(5,0,10))).toBe(true);
+    expect(shouldAutomaticallyCheck('android',{...state,lastSuccessAt:iso(4,23,45)},date(5,0,10))).toBe(true);
+    expect(RELEASE_RETRY_MS).toBe(900000);
   });
   it('a clock rollback cannot lock checks indefinitely', () => {
     expect(shouldAutomaticallyCheck('android',{enabled:true,lastSuccessAt:iso(5),lastAttemptAt:iso(5)},date(4))).toBe(true);

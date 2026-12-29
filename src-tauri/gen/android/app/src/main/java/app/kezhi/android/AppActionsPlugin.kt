@@ -17,6 +17,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 @InvokeArg
+class UpdateAlertArgs { lateinit var action: String }
+@InvokeArg
 class ExamCalendarFileArgs { lateinit var content: String }
 @InvokeArg
 class CourseWidgetArgs { lateinit var content: String }
@@ -29,6 +31,20 @@ class AppActionsPlugin(private val activity: Activity) : Plugin(activity) {
   private val worker = Executors.newSingleThreadExecutor()
   private val updater = AppUpdateDownload(activity)
 
+  @Command fun checkAppUpdate(invoke: Invoke) {
+    worker.execute {
+      try {
+        val result = AppReleaseSource().latest()
+        invoke.resolve(JSObject().apply { result.keys().forEach { put(it, result.get(it)) } })
+      } catch (_: Exception) { invoke.reject("暂时无法核对 GitHub 正式版，请检查网络或稍后重试") }
+    }
+  }
+  @Command fun updateReminders(invoke: Invoke) {
+    try {
+      val result = UpdateReminders.configure(activity, invoke.parseArgs(UpdateAlertArgs::class.java).action)
+      invoke.resolve(JSObject().apply { result.keys().forEach { put(it, result.get(it)) } })
+    } catch (error: Exception) { invoke.reject(error.message ?: "无法读取更新提醒设置") }
+  }
   @Command fun startAppUpdate(invoke: Invoke) {
     try { updater.start(); invoke.resolve() } catch (error: Exception) { invoke.reject(error.message ?: "无法开始更新", error) }
   }

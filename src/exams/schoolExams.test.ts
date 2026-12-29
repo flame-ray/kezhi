@@ -27,6 +27,28 @@ describe('教务考试', () => {
     expect(result.exams[0]).toMatchObject({date:'2027-01-05',startTime:'08:20',endTime:'10:20',seat:'09',location:'B301'});
     expect(read([row],headers,{...term,accountId:'friend'}).exams[0].id).not.toBe(result.exams[0].id);
   });
+  it('读取个人考试列表转换后的跨年记录，课程名里的括号和考场连字符保留', () => {
+    const labels = ['学年学期','课程名称','考试时间','考试地点'];
+    const exams = read([
+      ['2026-2027-1','艺术欣赏(二)','2027-01-07(13:30-15:10)','A-D205'],
+      ['2026-2027学年（第一学期）','中外建筑史','2026-12-25（０８：３０ ～ １０：３０）','综合楼 302'],
+      ['2026-2027-2','不属于当前学期','2027-06-01(08:30-10:30)','B101'],
+    ], labels);
+    expect(exams.skipped).toBe(1);
+    expect(exams.exams).toMatchObject([
+      {title:'艺术欣赏(二)',date:'2027-01-07',startTime:'13:30',endTime:'15:10',location:'A-D205',seat:''},
+      {title:'中外建筑史',date:'2026-12-25',startTime:'08:30',endTime:'10:30',location:'综合楼 302'},
+    ]);
+  });
+  it('区分无可读记录、学期不符、缺日期、缺时间，不补造年份或时长', () => {
+    expect(() => read([])).toThrow(/未找到可读取的个人考试记录/);
+    for (const other of ['2026-2027-2','2025-2026-1','2026-2028-1']) {
+      expect(() => read([[...row.slice(0,4),other]])).toThrow(/学年或学期.*不匹配/);
+    }
+    expect(() => read([['艺术欣赏','1月7日 13:30-15:10']])).toThrow(/完整的考试日期/);
+    expect(() => read([['艺术欣赏','2027-01-07(13:30)']])).toThrow(/考试起止时间/);
+    expect(() => read([['艺术欣赏','2026-06-07(13:30-15:10)']])).toThrow(/不在当前学年/);
+  });
   it('支持分列的校区、地点、起止时间和第二学期代码', () => {
     const result=read([['大学数学','2027/6/1','8:00:00','09:45:00','南校区','C202','12']],
       ['科目','日期','开考时间','结束时间','校区','地点','学期'],{...term,semester:2});

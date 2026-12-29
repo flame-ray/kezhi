@@ -13,12 +13,13 @@ const out = path.resolve('tmp/ui-exams-updates'); fs.mkdirSync(out,{recursive:tr
    if(url.href==='https://api.github.com/repos/flame-ray/kezhi/releases/latest') {
     checks++;
     if(mode==='error') return route.fulfill({status:429,body:'rate limited'});
-    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({draft:false,prerelease:false,tag_name:'v2.0.0',html_url:'https://github.com/flame-ray/kezhi/releases/tag/v2.0.0',published_at:'2026-09-12T00:00:00Z',body:'考试体验升级\n<img src=x onerror=alert(1)>',assets:[{name:'Kezhi-2.0.0-arm64.apk',size:21000000}]})});
+    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({draft:false,prerelease:false,tag_name:'v19.0.0',html_url:'https://github.com/flame-ray/kezhi/releases/tag/v19.0.0',published_at:'2026-09-12T00:00:00Z',body:'考试体验升级\n<img src=x onerror=alert(1)>',assets:[{name:'Kezhi-19.0.0-arm64.apk',size:21000000}]})});
    }
    return route.abort();
   });
   const page=await context.newPage(), errors=[]; page.on('pageerror',error=>errors.push(error.message));
   await page.clock.setFixedTime(new Date('2026-09-12T02:00:00Z'));
+  page.setDefaultTimeout(8000);
   await page.goto(base); const settle=()=>page.waitForTimeout(450); await settle();
   const nav=page.getByRole('navigation',{name:'主导航'});
   const settings=async()=>{await nav.getByRole('button',{name:'设置',exact:true}).click();await settle();};
@@ -58,19 +59,22 @@ const out = path.resolve('tmp/ui-exams-updates'); fs.mkdirSync(out,{recursive:tr
   await page.getByRole('textbox',{name:'搜索考试'}).fill('');
   await page.getByRole('combobox',{name:'考试筛选'}).selectOption('past');assert.equal(await page.locator('.exam-card').count(),0);
   await page.getByRole('combobox',{name:'考试筛选'}).selectOption('all');assert.equal(await page.locator('.exam-card').count(),2);
-  await page.getByRole('button',{name:'切换暗色主题'}).click();await settle();
+  await settings();
+  await page.getByRole('button',{name:'深色',exact:true}).click();
+  await page.getByRole('button',{name:'完成',exact:true}).click();await settle();
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.screenshot({path:path.join(out,'exams-dark.png')});
   console.log('PASS reload retains exams, Today integration, filters and dark theme');
   await settings();await page.getByRole('button',{name:/检查更新/}).click();await settle();
-  const update=page.getByRole('dialog',{name:'保持课织新鲜'});
+  const update=page.getByRole('dialog',{name:'软件更新'});
   await update.getByRole('button',{name:'检查更新',exact:true}).click();await settle();
-  assert.match(await update.getByRole('status').textContent(),/发现新版本 2.0.0/);
+  assert.match(await update.getByRole('status').textContent(),/发现新版本 19.0.0/);
   assert.equal(await update.locator('img').count(),0,'release markdown must not execute as HTML');
   await page.screenshot({path:path.join(out,'update-dark.png')});
   mode='error'; await update.getByRole('button',{name:'重新检查'}).click();await settle();
   assert.match(await update.getByRole('alert').textContent(),/频繁/);
   mode='success'; await update.getByRole('button',{name:'检查更新',exact:true}).click();await settle();
-  await page.keyboard.press('Escape');await settle();assert.equal(await update.count(),0);assert.equal(await page.getByRole('dialog',{name:'课表与提醒'}).count(),1);
+  await page.keyboard.press('Escape');await settle();assert.equal(await update.count(),0);assert.equal(await page.getByRole('dialog',{name:'设置',exact:true}).count(),1);
   console.log('PASS manual update check, release notes, network retry and nested back');
   await page.keyboard.press('Escape');await settle();
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'no horizontal page overflow');

@@ -2023,7 +2023,7 @@ dependencies = [
 
 [[package]]
 name = "kezhi"
-version = "2.2.1"
+version = "2.2.2"
 dependencies = [
  "keyring-core",
  "reqwest 0.12.28",

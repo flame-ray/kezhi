@@ -1,8 +1,10 @@
 # 课织（Kezhi）
 
-**Android 2.2.1** 打开课织时立即检查更新。发现新版后，可在弹窗中查看更新内容、点击「一键更新」或选「稍后再说」。应用内弹窗无需系统通知权限，后台通知可在「软件更新」中单独开启。
+**Android 2.2.2** 修复正方教务首页的考试同步。打开「课表工具 → 考试中心」，点「同步考试」，课织会尝试切换到「成绩」旁的「考试」标签并读取个人考试列表。如果以前填过考试页网址，想改用首页，请在「同步设置」中清空网址并点「保存并同步」。
 
-[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.2.1/Kezhi-2.2.1-arm64.apk) · [更新说明](docs/RELEASE_2.2.1.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.2.1/SHA256SUMS.txt)
+[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.2.2/Kezhi-2.2.2-arm64.apk) · [更新说明](docs/RELEASE_2.2.2.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.2.2/SHA256SUMS.txt)
+
+[2.2.1](https://github.com/flame-ray/kezhi/releases/tag/v2.2.1) 打开课织时立即检查更新。发现新版后，可在弹窗中查看更新内容、点击「一键更新」或选「稍后再说」。应用内弹窗无需系统通知权限，后台通知可在「软件更新」中单独开启。
 
 [2.2.0](https://github.com/flame-ray/kezhi/releases/tag/v2.2.0) 在确认导入课表时，可同时获取本学期考试时间、考场和座位。课织会优先使用刚登录的学校账号查询。在「课表工具 → 考试中心」可查看上次检查结果，也可单独开关每天自动同步考试。
 

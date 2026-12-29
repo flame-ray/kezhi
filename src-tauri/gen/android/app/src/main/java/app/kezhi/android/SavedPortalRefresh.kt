@@ -39,7 +39,7 @@ internal class SavedPortalRefresh(
   private var checking = false
   private var submitted = false
   private var triedSavedPageAfterLogin = false
-  private var resumedPage: String? = null
+  private val examRead = ExamPageRead()
   private var pageLoading = true
   private var navigationEpoch = 0
   private var lastNavigationAt = SystemClock.elapsedRealtime()
@@ -91,6 +91,7 @@ internal class SavedPortalRefresh(
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = navigation(url)
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
           navigationEpoch++
+          examRead.pageChanged()
           checking = false
           pageLoading = true
           lastNavigationAt = SystemClock.elapsedRealtime()
@@ -105,7 +106,11 @@ internal class SavedPortalRefresh(
           if (request.isForMainFrame) finish(error = "学校页面加载失败，请检查网络或校园 VPN；原课表未修改")
         }
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
-          if (request.isForMainFrame) finish(error = "学校页面暂时不可用，请稍后重试；原课表未修改")
+          if (!request.isForMainFrame) return
+          if (!submitted && error.statusCode in listOf(401, 403, 404, 410) &&
+              examRead.retryLogin(request.url.toString(), loginUrl, visited)) {
+            navigate(loginUrl)
+          } else finish(error = "学校页面暂时不可用，请稍后重试；原课表未修改")
         }
         override fun onReceivedSslError(view: WebView, ssl: SslErrorHandler, error: SslError) {
           ssl.cancel(); finish(error = "学校证书校验失败，已停止自动登录")
@@ -116,7 +121,7 @@ internal class SavedPortalRefresh(
       handler.postDelayed(poll, 800)
       val current = confirmedView?.url
       if (examTerm != null && current != null && (scheduleUrl == null || scheduleUrl == current)) {
-        resumedPage = current
+        if (scheduleUrl == null) examRead.resume(current, loginUrl)
         visited.add(current)
         pageLoading = false
         handler.post { checkPage() }
@@ -235,7 +240,6 @@ internal class SavedPortalRefresh(
     }
   }
 
-  private var examQueried = false
   private val examScript by lazy {
     activity.assets.open("kezhi-exam-page.js").bufferedReader().use { it.readText() }
   }
@@ -252,31 +256,34 @@ internal class SavedPortalRefresh(
       return
     }
     val script = try { examScript } catch (_: Exception) { finish(error = "考试读取组件不可用"); return }
-    webView.evaluateJavascript("$script(" + term.year + "," + term.semester + "," + examQueried + ")") { raw ->
+    webView.evaluateJavascript("$script(" + term.year + "," + term.semester + "," + examRead.queried + ")") { raw ->
       if (!isCurrentPage(webView, epoch, page)) return@evaluateJavascript
       checking = false
       val response = SavedPortalPolicy.decode(raw)
-      when (response?.optString("state")) {
-        "queried" -> examQueried = true
-        "ready", "empty" -> finish(response.toString(), page)
+      val now = SystemClock.elapsedRealtime()
+      val state = response?.optString("state")
+      if (examRead.accept(state, now)) {
+        finish(response.toString(), page)
+        return@evaluateJavascript
+      }
+      when (state) {
         "limit" -> finish(error = "考试安排数据过多，本次未导入，请选择个人当学期考试页")
         "term" -> finish(error = "学校页面未提供所选学期的考试信息，请核对课表学期")
         "link" -> {
-          val link = response.optString("url")
+          val link = response?.optString("url").orEmpty()
           if (link !in visited && visited.size < 5 && SavedPortalPolicy.isAllowedUrl(link, school)) {
             navigate(link)
             return@evaluateJavascript
           }
         }
       }
-      // Some standalone timetable pages have no menu. Try the normal school entry
-      // once, using the same cookies. Never interrupt an in-progress exam query.
-      val elapsed = SystemClock.elapsedRealtime() - lastNavigationAt
-      if (!stopped && !examQueried && !submitted && scheduleUrl == null && page == resumedPage &&
-          response?.optString("state") == "waiting" && elapsed > 4_000 && loginUrl !in visited) {
-        resumedPage = null
-        navigate(loginUrl)
-        return@evaluateJavascript
+      val elapsed = now - lastNavigationAt
+      if (!stopped && !submitted && state == "waiting" && elapsed > 4_000) {
+        val next = examRead.nextPage(page, loginUrl, visited)
+        if (next != null) {
+          navigate(next)
+          return@evaluateJavascript
+        }
       }
       if (!stopped && elapsed > 18_000) {
         finish(error = "未找到可读取的考试安排，请在考试中心填写学校的个人考试查询页网址，或导入 ICS")
@@ -296,6 +303,54 @@ internal class SavedPortalRefresh(
     }
     view = null
     complete(snapshot, url, error)
+  }
+}
+
+/** One exam read, across the confirmed timetable, the school home and an optional search. */
+internal class ExamPageRead {
+  private var resumedPage: String? = null
+  private var home: String? = null
+  private var tabOpened = false
+  private var emptySince: Long? = null
+  var queried = false
+    private set
+
+  // Called only for a recently confirmed same-account view with no explicit exam URL.
+  fun resume(page: String, login: String) {
+    resumedPage = page
+    // Same signed-in entry as the desktop school session (src-tauri/src/lib.rs).
+    val ndnu = setOf("jwgl.ndnu.edu.cn")
+    val path = "/jwglxt/xtgl/index_initMenu.html"
+    if (SavedPortalPolicy.isAllowedUrl(login, ndnu) && SavedPortalPolicy.isAllowedUrl(page, ndnu)
+        && java.net.URI(page).path != path) home = "https://jwgl.ndnu.edu.cn" + path
+  }
+
+  fun nextPage(page: String, login: String, visited: Set<String>): String? {
+    if (page != resumedPage || tabOpened || queried || login in visited) return null
+    val next = home?.takeUnless { it in visited }
+    resumedPage = next
+    return next ?: login
+  }
+
+  fun retryLogin(page: String, login: String, visited: Set<String>): Boolean =
+    page == home && nextPage(page, login, visited) == login
+
+  fun pageChanged() { emptySince = null }
+
+  // The tab can still contain a search button, so selecting it must not consume the search.
+  fun accept(state: String?, now: Long): Boolean {
+    if (state != "empty") emptySince = null
+    when (state) {
+      "exam-tab" -> tabOpened = true
+      "queried" -> queried = true
+      "ready" -> return true
+      "empty" -> {
+        // Some portals keep their empty placeholder visible while fetching the actual rows.
+        val since = emptySince ?: now.also { emptySince = it }
+        return now - since >= 2_400L
+      }
+    }
+    return false
   }
 }
 

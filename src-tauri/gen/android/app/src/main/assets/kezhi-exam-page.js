@@ -15,7 +15,7 @@
       } catch { /* cross-origin frames are outside this school connection */ }
     }
   }
-  const personal = /^(?:学生个人|学生|个人|我的|本学期)?(?:考试安排(?:信息|表)?|考试信息|考试时间|考试日程|考场安排|考试计划|考试查询|考场查询)(?:查询|查看)?$/;
+  const personal = /^(?:我的考试|(?:学生个人|学生|个人|我的|本学期|期末)?(?:考试安排(?:信息|表)?|考试信息|考试时间|考试日程|考场安排|考试计划|考试查询|考场查询)(?:查询|查看)?)$/;
   const aliases = new Map([
     ['考试课程名称','课程名称'], ['考试科目名称','考试科目'], ['考试名称','考试科目'],
     ['考试日期时间','考试时间'], ['考试日期及时间','考试时间'], ['考试时间段','考试时段'],
@@ -31,6 +31,114 @@
     && labels.some(s=>/考试|考场|座位|开考/.test(s)) && !labels.some(s=>/^(学号|考生姓名|姓名|考号|准考证号)$/.test(s));
   const tables = [];
   let empty = false, budget = 38000;
+  // Zhengfang's home page pairs 成绩 and 考试. A bare 考试 link elsewhere
+  // may start an online exam. Only switch tabs in this local grades panel.
+  function homeTab(doc) {
+    const controls = 'a,button,[role=tab],li,span,div';
+    for (const item of doc.querySelectorAll(controls)) {
+      if (item.textContent.length > 40 || compact(item.textContent) !== '考试' || !visible(item)) continue;
+      const tab = item.closest('a,button,[role=tab]') || item.querySelector('a,button,[role=tab]') || item;
+      if (label(tab)!=='考试' || tab.disabled || tab.closest('form,table,[aria-disabled=true]') || !visible(tab)) continue;
+      const href = (tab.getAttribute('href') || '').trim();
+      if (tab.hasAttribute('download') || tab.hasAttribute('formaction') || tab.getAttribute('target') ||
+          [tab.dataset.url,tab.dataset.href].some(url=>url && !url.startsWith('#'))) continue;
+      if (href && !/^(?:#[\w:.-]*|javascript:\s*(?:void\s*\(\s*0\s*\))?\s*;?)$/i.test(href)) continue;
+      let group;
+      for (let parent=tab.parentElement, level=0; parent && level<3; level++,parent=parent.parentElement) {
+        if (parent === doc.body || parent.textContent.length > 150) break;
+        if (Array.from(parent.querySelectorAll(controls)).some(e=>visible(e) && label(e)==='成绩')) {
+          group = parent;
+          break;
+        }
+      }
+      if (!group) continue;
+      const ref = tab.getAttribute('data-target') || tab.getAttribute('data-bs-target') ||
+        (tab.hasAttribute('aria-controls') ? '#'+tab.getAttribute('aria-controls') : href);
+      if (ref && !ref.startsWith('#') && ref!==href) continue;
+      const target = ref.startsWith('#') && ref.length>1 ? doc.getElementById(ref.slice(1)) : null;
+      if (target && (target === doc.body || target.contains(group))) continue;
+      return {tab,group,target};
+    }
+  }
+
+  function homePanel({group,target}) {
+    if (target) return visible(target) ? target : null;
+    // Some themes use an onclick handler and a sibling list instead of IDs.
+    for (let container=group,depth=0; container && container!==group.ownerDocument.body && depth<3; container=container.parentElement,depth++) {
+      const next = container.nextElementSibling;
+      if (next && !next.matches('a,button,nav') && visible(next)) {
+        const panes = Array.from(next.querySelectorAll('.tab-pane,[role=tabpanel]'));
+        if (!panes.length) return next;
+        const active = panes.find(p=>visible(p) && p.matches('.active,[aria-selected=true]'));
+        const shown = panes.filter(visible);
+        return active || (shown.length===1 ? shown[0] : null);
+      }
+      if (container.matches('section,.panel,.card')) break;
+    }
+  }
+
+  function parseHomeLine(value) {
+    if (!value || value.length > 520) return;
+    const text = value.normalize('NFKC').replace(/[\u200b\ufeff]/g,'').replace(/\s+/g,' ').trim()
+      .replace(/[‐‑–—−]/g,'-').replace(/\s*([:-])\s*/g,'$1');
+    if (/(?:\.\.\.|学号|准考证号|考生姓名)/.test(text)) return;
+    // Anchor on the date and parenthesized time range. Both names and rooms can contain hyphens.
+    const match = text.match(/^(20\d\d-20\d\d-[12])-(.{1,160}?)-(20\d\d-\d{1,2}-\d{1,2})\s*\(\s*(\d{1,2}:\d\d)\s*[-~至]\s*(\d{1,2}:\d\d)\s*\)(?:-(.{0,200}))?$/);
+    if (!match || /20\d\d-20\d\d-[12]-/.test(match[2]+(match[6] || ''))) return;
+    return [match[1], match[2].trim(), match[3]+'('+match[4]+'-'+match[5]+')', match[6] || ''];
+  }
+
+  function readHomePanel(panel) {
+    if (!panel || panel.querySelector('[aria-busy=true]') || panel.matches('[aria-busy=true]') ||
+        panel.querySelector('input[type=password]') || /学号|准考证号|考生姓名/.test(panel.innerText)) return;
+    const rows = new Map();
+    const add = row => {
+      if (!row) return;
+      const id = JSON.stringify(row);
+      if (rows.has(id)) return;
+      budget -= id.length;
+      rows.set(id,row);
+    };
+    // Do not collect unrelated messages, grade rows or a student roster.
+    const items = panel.querySelectorAll('li,[role=listitem],p,dd,tr,a,[title],[aria-label],div,span');
+    for (const node of Array.from(items).slice(0,600)) {
+      if (!visible(node) || node.closest('form,nav,[aria-hidden=true],.nav-tabs') || node.querySelector('li,tr,p,[role=listitem]')) continue;
+      if (node.matches('tr') && node.cells.length !== 1) continue;
+      const value = node.innerText || node.textContent;
+      if (!value || value.length>520) continue;
+      const row = parseHomeLine(node.getAttribute('title')) || parseHomeLine(node.getAttribute('aria-label')) || parseHomeLine(value);
+      add(row);
+    }
+    if (!rows.size && !panel.querySelector('table,form,nav,ul,ol,[role=tabpanel]')) {
+      for (const line of panel.innerText.split(/\r?\n/).slice(0,151)) add(parseHomeLine(line));
+    }
+    if (budget<0 || rows.size>150) return result('limit');
+    if (rows.size) return result('ready',{tables:[{headers:['学年学期','课程名称','考试时间','考试地点'],rows:Array.from(rows.values())}]});
+  }
+
+  for (const doc of docs.slice().reverse()) {
+    if (Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
+    const pair = homeTab(doc);
+    if (!pair) continue;
+    const {tab,group} = pair;
+    const selected = tab.matches('.active,[aria-selected=true]') || tab.closest('li')?.classList.contains('active');
+    if (!group.dataset.kezhiExamAt) {
+      group.dataset.kezhiExamAt = String(Date.now());
+      if (!selected) {
+        tab.scrollIntoView({block:'center',behavior:'auto'});
+        tab.click();
+        return result('exam-tab');
+      }
+    }
+    const panel = homePanel(pair);
+    const home = readHomePanel(panel);
+    if (home) return home;
+    // Never treat the stale "no data" placeholder left by the grades tab as an immediate result.
+    if (Date.now()-Number(group.dataset.kezhiExamAt) < 4500) return result('exam-tab');
+    if (panel && /^(暂无(相关)?(数据|记录|考试(安排)?)|没有(查询到|相关)?(考试|记录|数据)|无考试安排)[！!。]?$/.test(compact(panel.innerText)))
+      return result('empty',{tables:[]});
+  }
+
   // Mobile portals often render one labelled set of fields per exam instead of a table.
   // Match complete, unambiguous cards only and never return free-form page text.
   function readCards(doc) {

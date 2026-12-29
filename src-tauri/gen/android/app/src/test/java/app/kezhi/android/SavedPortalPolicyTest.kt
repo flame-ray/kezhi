@@ -24,6 +24,73 @@ class SavedPortalPolicyTest {
     assertFalse(SavedPortalPolicy.canResumeExam("http://$host/", "http://$host/", host, 10L))
   }
 
+  private val ndnu = "https://jwgl.ndnu.edu.cn/jwglxt"
+  private val login = "$ndnu/xtgl/login_slogin.html"
+  private val timetable = "$ndnu/kbcx/xskbcx_cxXskbcxIndex.html"
+  private val home = "$ndnu/xtgl/index_initMenu.html"
+
+  @Test fun confirmedTimetableTriesSignedInHomeBeforeLoginOnlyOnce() {
+    val read = ExamPageRead()
+    val visited = mutableSetOf(timetable)
+    assertNull(read.nextPage(timetable, login, visited)) // no confirmed document or an explicit exam URL
+    read.resume(timetable, login)
+    assertNull(read.nextPage("$timetable/other", login, visited))
+    assertEquals(home, read.nextPage(timetable, login, visited))
+    visited.add(home)
+    assertEquals(login, read.nextPage(home, login, visited))
+    assertNull(read.nextPage(home, login, visited))
+  }
+
+  @Test fun unavailableHomeCanFallBackToSavedLoginWithoutLooping() {
+    val read = ExamPageRead()
+    read.resume(timetable, login)
+    val visited = mutableSetOf(timetable)
+    assertEquals(home, read.nextPage(timetable, login, visited))
+    visited.add(home)
+    assertFalse(read.retryLogin("https://other.example.test/", login, visited))
+    assertTrue(read.retryLogin(home, login, visited))
+    assertFalse(read.retryLogin(home, login, visited))
+    read.resume(timetable, login)
+    assertNull(read.nextPage(timetable, login, visited + login))
+  }
+
+  @Test fun otherSchoolsAndOpenHomeNeverGetAnExtraHomepageHop() {
+    val other = "https://school.example.test/home"
+    for (page in listOf(other, "$home?lang=zh", "https://jwgl.ndnu.edu.cn.evil.test/index",
+        "https://jwgl.ndnu.edu.cn:8443/index", "http://jwgl.ndnu.edu.cn/home")) {
+      val schoolLogin = if (page == other) "https://school.example.test/login" else login
+      val read = ExamPageRead()
+      read.resume(page, schoolLogin)
+      assertEquals(schoolLogin, read.nextPage(page, schoolLogin, setOf(page)))
+    }
+  }
+
+  @Test fun openingExamTabKeepsThePageAndDoesNotConsumeTheQuery() {
+    val read = ExamPageRead()
+    read.resume(timetable, login)
+    assertFalse(read.accept("exam-tab", 100))
+    assertFalse(read.queried)
+    assertFalse(read.accept("waiting", 5_000))
+    assertNull(read.nextPage(timetable, login, setOf(timetable)))
+    assertFalse(read.accept("queried", 6_000))
+    assertTrue(read.queried)
+    assertTrue(read.accept("ready", 7_000))
+  }
+
+  @Test fun emptyMustBeStableOnOnePageAndNeverMaskLateResults() {
+    val read = ExamPageRead()
+    read.accept("queried", 0)
+    assertFalse(read.accept("empty", 800))
+    assertFalse(read.accept("empty", 2_400))
+    assertTrue(read.accept("ready", 3_200))
+    assertFalse(read.accept("empty", 4_000))
+    read.pageChanged()
+    assertFalse(read.accept("empty", 6_400))
+    assertFalse(read.accept("waiting", 7_200))
+    assertFalse(read.accept("empty", 8_800))
+    assertTrue(read.accept("empty", 11_200))
+  }
+
   @Test fun permitsOnlyExactSavedHttpsHostAndStandardPort() {
     assertTrue(SavedPortalPolicy.isAllowedUrl("https://school.example.test/timetable?term=2026#week", hosts))
     assertTrue(SavedPortalPolicy.isAllowedUrl("https://school.example.test:443/login", hosts))

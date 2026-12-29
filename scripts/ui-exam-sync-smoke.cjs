@@ -52,7 +52,68 @@ async function school(browser) {
   return result;
 }
 
-async function application(browser,result) {
+async function homeExamTab(browser) {
+  const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+  await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
+  await page.goto(origin+'/home');
+  const capture=async()=>JSON.parse(await page.evaluate(source+'(2026,1,false)'));
+  const tabs=href=>`<ul class="nav nav-tabs" role="tablist">
+      <li class="active"><a data-toggle="tab" href="#grades">成绩</a></li>
+      <li><a id="exam-tab" data-toggle="tab" href="${href}">考试</a></li>
+    </ul>`;
+  // A bare exam link, registration, or a cross-origin target must never be activated.
+  await page.setContent('<a href="/online">考试</a><a href="/apply">考试报名</a>'+tabs('https://external.example/exams'));
+  await page.evaluate(()=>{
+    window.clicks=[];
+    document.addEventListener('click',e=>{e.preventDefault(); window.clicks.push(e.target.id);});
+  });
+  assert.equal((await capture()).state,'waiting');
+  assert.deepEqual(await page.evaluate(()=>window.clicks),[]);
+  let result;
+  for (const href of ['#exam-pane','javascript:void(0)']) {
+    await page.setContent(`<h2>课表信息</h2><div style="height:900px">课表</div>
+      <section><h3>消息</h3><ul><li>2026-2027-1-消息误读-2027-01-03(08:00-10:00)-M-100</li></ul></section>
+      <section>${tabs(href)}<div class="tab-content">
+        <div id="grades" class="tab-pane active">2026-2027-1-成绩误读-2027-01-04(08:00-10:00)-G-101</div>
+        <div id="exam-pane" class="tab-pane" hidden>暂无数据</div>
+      </div></section>`);
+    await page.evaluate(()=>{
+      window.clicks=[];
+      const tab=document.getElementById('exam-tab'), pane=document.getElementById('exam-pane');
+      if(tab.getAttribute('href').startsWith('javascript:')) tab.dataset.target='#exam-pane';
+      document.addEventListener('click',e=>{
+        e.preventDefault();
+        window.clicks.push(e.target.id);
+        if(e.target!==tab) return;
+        tab.parentElement.previousElementSibling.classList.remove('active');
+        tab.parentElement.classList.add('active');
+        document.getElementById('grades').hidden=true;
+        pane.hidden=false;
+        pane.classList.add('active');
+        // Deliver the response only after the next poll. The placeholder is stale.
+        window.deliver=()=>{ pane.innerHTML=`<ul>
+          <li><a>2026-2027-1-示例英语(一)-2027-01-12(09:00-11:00)-B-B305</a></li>
+          <li><a title="2026-2027-1-模拟设计-基础-2027-01-09(14:30-16:30)-D-D303">2026-2027-1-模拟设计-基础-2027-01-09(14:30...</a></li>
+          <li>2026-2027-2-其他学期-2027-06-16(08:00-10:00)-A-A201</li>
+        </ul>`; };
+      });
+    });
+    assert.equal((await capture()).state,'exam-tab');
+    assert.equal((await capture()).state,'exam-tab');
+    await page.evaluate(()=>window.deliver());
+    result=await capture();
+    assert.equal(result.state,'ready');
+    assert.deepEqual(result.tables[0].headers,['学年学期','课程名称','考试时间','考试地点']);
+    assert.deepEqual(result.tables.map(t=>t.rows.length),[3]);
+    assert.doesNotMatch(JSON.stringify(result),/误读|\.\.\./);
+    assert.deepEqual(await page.evaluate(()=>window.clicks),['exam-tab']);
+  }
+  await page.close();
+  console.log('PASS homepage single exam tab activation, delayed list, full title, unrelated and external links ignored');
+  return result;
+}
+
+async function application(browser,result,home) {
   const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 Android Synthetic'});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -73,6 +134,18 @@ async function application(browser,result) {
     }};
   },result);
   await page.goto(base+'/scripts/ui-fixtures.html');
+  const parsed=await page.evaluate(async home=>{
+    const {parseSchoolExams}=await import('/src/exams/schoolExams.ts');
+    const term={schoolId:'custom-school-example',accountId:'account',academicYear:2026,semester:1};
+    const {exams,skipped}=parseSchoolExams(home,term,'https://school.example/login');
+    return {skipped, rows:exams.map(e=>[e.title,e.date,e.startTime,e.endTime,e.location])};
+  },home);
+  assert.equal(parsed.skipped,1);
+  assert.deepEqual(parsed.rows,[
+    ['示例英语(一)','2027-01-12','09:00','11:00','B-B305'],
+    ['模拟设计-基础','2027-01-09','14:30','16:30','D-D303'],
+  ]);
+  console.log('PASS homepage records parse with date, both times, hyphens in subjects and rooms, term filtering');
   await page.evaluate(()=>{document.documentElement.dataset.theme='light';});
   await page.evaluate(async()=>{
     const {createElement:h,useState,useRef,StrictMode}=(await import('/node_modules/.vite/deps/react.js')).default;
@@ -107,7 +180,7 @@ async function application(browser,result) {
   await page.waitForTimeout(5300);
   assert.equal(await page.evaluate(()=>window.logs.length),1);
   await card.locator('summary').click();
-  const save=card.getByText('保存并同步');
+  const save=card.getByRole('button',{name:'保存并同步',exact:true});
   const url=card.locator('input[type=url]');
   await url.fill('https://external.example/exams');
   await save.click();
@@ -150,6 +223,6 @@ async function application(browser,result) {
 
 (async()=>{
   const browser=await chromium.launch({headless:true});
-  try {await application(browser,await school(browser));}
+  try {await application(browser,await school(browser),await homeExamTab(browser));}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -61,6 +61,7 @@ function ExamSyncCard({ sync }: { sync: SchoolExamSync }) {
       <p>在前台每天查询一次，不受课表自动刷新开关影响。手动添加的考试会保留。</p>
       <label>考试页网址（可选）<input type="url" autoComplete="off" value={input} maxLength={1900}
         onChange={e=>setInput(e.target.value)} placeholder="留空自动查找考试安排" /></label>
+      <p>教务首页有「成绩」「考试」两个标签时，网址留空，点「保存并同步」即可自动切到「考试」。</p>
       <button type="button" className="stats-link" disabled={sync.blocked || sync.busy} onClick={()=>sync.run(input)}>保存并同步</button>
     </details>}
   </section>;

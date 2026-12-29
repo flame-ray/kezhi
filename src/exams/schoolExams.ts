@@ -28,10 +28,13 @@ export function schoolExamUrl(input: string, loginUrl: string): string {
 }
 
 function matchesTerm(year: string, semester: string, term: SchoolTerm) {
-  const academic = year.match(/20\d{2}/)?.[0];
-  if (academic && Number(academic) !== term.academicYear) return false;
+  for (const label of [year, semester]) {
+    const range = key(label).match(/(20\d{2})(?:[-~至/](20\d{2}))?/);
+    if (range && (Number(range[1]) !== term.academicYear ||
+        (range[2] && Number(range[2]) !== term.academicYear + 1))) return false;
+  }
   if (!semester) return true;
-  const value = key(semester).replace(/^20\d{2}(?:[-~至/]20\d{2})?(?:学年)?[-/年]?/, '');
+  const value = key(semester).replace(/^20\d{2}(?:[-~至/]20\d{2})?(?:学年)?[-/年]?/, '').replace(/^\((.+)\)$/, '$1');
   if (!value) return true;
   if (/^(?:第)?(?:一|1|秋季?)(?:学期)?$|^3$/.test(value)) return term.semester === 1;
   if (/^(?:第)?(?:二|2|春季?)(?:学期)?$|^12$/.test(value)) return term.semester === 2;
@@ -49,15 +52,21 @@ export function parseSchoolExams(page: ExamPage, term: SchoolTerm, loginUrl: str
   if (page.state === 'empty') return { exams, skipped };
   if (page.state !== 'ready' || !Array.isArray(page.tables)) throw new Error('未找到考试安排，原记录已保留');
   const prefix = 'school-exam-' + examScope(term) + '-';
+  const reasons = new Set<string>();
+  function skip(reason: string) {
+    reasons.add(reason);
+    skipped++;
+  }
   for (const table of page.tables) {
     const headers = table.headers.map(key);
     for (const row of table.rows) {
       const field = (regex: RegExp) => clean(row[headers.findIndex(h=>regex.test(h))] ?? '');
       const combined = field(/^学年学期$/);
       if (!matchesTerm(field(/^学年$/) || combined, field(/^学期$/) || combined, term)) {
-        skipped++; continue;
+        skip('考试学年或学期与当前课表不匹配'); continue;
       }
       const title = field(/^(课程名称|课程名|科目名称|考试课程|考试科目|科目)$/);
+      if (!title) { skip('未识别到考试科目'); continue; }
       const time = [field(/^(考试日期|日期)$/),field(/^(考试时间|考试时段|考试起止时间)$/),
         field(/^(开考时间|考试开始时间|开始时间)$/),field(/^(考试结束时间|结束时间)$/)].join(' ');
       const dates = [...time.matchAll(/(20\d\d)\s*[-./年]\s*(\d{1,2})\s*[-./月]\s*(\d{1,2})日?/g)]
@@ -65,10 +74,12 @@ export function parseSchoolExams(page: ExamPage, term: SchoolTerm, loginUrl: str
       const times = [...time.matchAll(/(?:^|[^\d])(\d{1,2})\s*:\s*(\d{2})(?::\d{2})?(?!\d)/g)]
         .map(m=>m[1].padStart(2,'0')+':'+m[2]);
       // Never manufacture a date or duration for entries still marked pending.
-      if (!title || !dates.length || new Set(dates).size !== 1 || times.length !== 2 ||
-          dates[0] < term.academicYear+'-08-01' || dates[0] >= (term.academicYear+1)+'-09-01') {
-        skipped++; continue;
+      if (!dates.length) { skip('未识别到完整的考试日期'); continue; }
+      if (new Set(dates).size !== 1) { skip('同一条考试记录包含多个日期'); continue; }
+      if (dates[0] < term.academicYear+'-08-01' || dates[0] >= (term.academicYear+1)+'-09-01') {
+        skip('考试日期不在当前学年内'); continue;
       }
+      if (times.length !== 2) { skip(times.length < 2 ? '考试起止时间不完整' : '考试起止时间不明确'); continue; }
       const code = field(/^(课程代码|课程编号|课程号)$/);
       const type = field(/^(考试性质|考试类型|考试类别|考试场次)$/);
       const room = field(/^(考场|考场名称|考试地点|考试教室|教室名称|地点)$/);
@@ -79,14 +90,18 @@ export function parseSchoolExams(page: ExamPage, term: SchoolTerm, loginUrl: str
         location: campus && !room.includes(campus) ? [campus,room].filter(Boolean).join(' · ') : room,
         seat, note:'', reminderMinutes:[1440,30],
       };
-      if (examError(record)) { skipped++; continue; }
+      const invalid = examError(record);
+      if (invalid) { skip(invalid); continue; }
       record.schoolRevision = schoolRevision(record);
       const duplicate = exams.find(e => e.id===record.id && e.date===record.date && e.startTime===record.startTime);
       if (!duplicate) exams.push(record);
       else if (duplicate.schoolRevision !== record.schoolRevision) skipped++;
     }
   }
-  if (!exams.length) throw new Error('未识别到日期和起止时间完整的本学期考试，已保留现有记录');
+  if (!exams.length) {
+    const reason = [...reasons].join('；') || '未找到可读取的个人考试记录';
+    throw new Error(reason + '。已保留现有记录');
+  }
   // Distinguish multiple sittings of the same course instead of overwriting them.
   const ids = exams.map(e=>e.id);
   for (const e of exams) if (ids.indexOf(e.id)!==ids.lastIndexOf(e.id)) {

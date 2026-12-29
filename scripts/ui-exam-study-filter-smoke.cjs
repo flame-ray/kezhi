@@ -7,14 +7,15 @@ const out = path.resolve('tmp/ui-exam-study-filter'); fs.mkdirSync(out, { recurs
  try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, timezoneId: 'Asia/Shanghai' });
   const errors=[]; page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(8000);
   await page.clock.setFixedTime(new Date('2026-09-14T02:00:00Z'));
   const settle=()=>page.waitForTimeout(450);
   const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('kezhi.schedule.prototype.v2')));
   const enter=async()=>{await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'今天',exact:true}).click();await settle();await page.getByRole('button',{name:'考试中心',exact:true}).click();await settle();};
   await page.goto(base);await settle();
   await page.evaluate(async()=>{
-   const {demoCourses}=await import('/src/data/demo.ts');
-   const key='kezhi.schedule.prototype.v2', data=JSON.parse(localStorage.getItem(key));
+   const {demoCourses,defaultPresets}=await import('/src/data/demo.ts');
+   const key='kezhi.schedule.prototype.v2', data=JSON.parse(localStorage.getItem(key)) || {presets:defaultPresets,activePresetId:'summer',studentGrade:1,termStartsOn:'2026-09-14',teachingStartsOn:'2026-09-17'};
    data.courses=[demoCourses[0]];
    const grade={id:'grade',courseCode:'M001',courseName:'离散数学',academicYear:2025,semester:1,score:'58',credits:3,source:'manual',updatedAt:'2026-09-14T00:00:00Z'};
    data.grades=[grade,{...grade,id:'repeat',courseName:' 离散数学 '},{...grade,id:'shared',courseName:demoCourses[0].title}];
@@ -43,7 +44,9 @@ const out = path.resolve('tmp/ui-exam-study-filter'); fs.mkdirSync(out, { recurs
   await page.getByLabel('搜索考试',{exact:true}).fill('不存在');assert.equal(await page.locator('.exam-card').count(),0);
   assert.equal(await page.getByRole('button',{name:'导出所列 0 场',exact:true}).isDisabled(),true);
   await page.getByLabel('搜索考试',{exact:true}).fill('');
-  await page.getByRole('button',{name:'切换暗色主题'}).click();await settle();await page.setViewportSize({width:360,height:740});
+  await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'设置',exact:true}).click();
+  await page.getByRole('button',{name:'深色',exact:true}).click();
+  await page.getByRole('button',{name:'完成',exact:true}).click();await settle();await page.setViewportSize({width:360,height:740});
   await page.screenshot({path:path.join(out,'study-filter-dark-360.png')});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const cardBox=await page.locator('.exam-card').boundingBox(), listBox=await page.locator('.exam-list').boundingBox();

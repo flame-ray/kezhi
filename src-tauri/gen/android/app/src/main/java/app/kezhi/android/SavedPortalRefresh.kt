@@ -261,9 +261,6 @@ internal class SavedPortalRefresh(
     }
   }
 
-  private val examScript by lazy {
-    activity.assets.open("kezhi-exam-page.js").bufferedReader().use { it.readText() }
-  }
   private fun captureExams(webView: WebView, epoch: Int, page: String, term: ExamTerm) {
     val school = setOf(Uri.parse(loginUrl).host.orEmpty().lowercase(Locale.ROOT))
     if (!SavedPortalPolicy.isAllowedUrl(page, school)) {
@@ -276,25 +273,25 @@ internal class SavedPortalRefresh(
       navigate(scheduleUrl)
       return
     }
-    val script = try { examScript } catch (_: Exception) { finish(error = "考试读取组件不可用，请重新安装课织"); return }
-    webView.evaluateJavascript("$script(" + term.year + "," + term.semester + "," + examRead.queried + ")") { raw ->
-      if (!isCurrentPage(webView, epoch, page)) return@evaluateJavascript
+    ExamPageReader.read(webView, school.single(), term, examRead.queried,
+      current = { isCurrentPage(webView, epoch, page) }) { response ->
       checking = false
-      val response = SavedPortalPolicy.decode(raw)
       val now = SystemClock.elapsedRealtime()
-      val state = response?.optString("state")
+      val state = response.optString("state")
       if (examRead.accept(state, now)) {
         finish(response.toString(), page)
-        return@evaluateJavascript
+        return@read
       }
       when (state) {
+        "origin" -> finish(error = "考试页与已保存的学校不一致，请重新打开学校连接")
+        "login" -> finish(error = "请点「打开教务页」完成登录后再读取考试")
         "limit" -> finish(error = "考试安排数据过多，本次未导入，请选择个人当学期考试页")
         "term" -> finish(error = "学校页面未提供所选学期的考试信息，请核对课表学期")
         "link" -> {
-          val link = response?.optString("url").orEmpty()
+          val link = response.optString("url").orEmpty()
           if (link !in visited && visited.size < 5 && SavedPortalPolicy.isAllowedUrl(link, school)) {
             navigate(link)
-            return@evaluateJavascript
+            return@read
           }
         }
       }
@@ -303,7 +300,7 @@ internal class SavedPortalRefresh(
         val next = examRead.nextPage(page, loginUrl, visited, submitted)
         if (next != null) {
           navigate(next)
-          return@evaluateJavascript
+          return@read
         }
       }
       if (!stopped && elapsed > 18_000) {
@@ -405,7 +402,7 @@ internal class ExamPageRead {
   // The tab can still contain a search button, so selecting it must not consume the search.
   fun accept(state: String?, now: Long): Boolean {
     inspected = true
-    scriptFailed = state.isNullOrBlank()
+    scriptFailed = state.isNullOrBlank() || state == "script-error" || state == "asset-error"
     if (state != "empty") emptySince = null
     when (state) {
       "exam-tab" -> tabOpened = true

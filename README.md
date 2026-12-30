@@ -1,8 +1,10 @@
 # 课织（Kezhi）
 
-**Android 2.2.3** 改进考试同步。如果「同步考试」找不到安排，在「考试中心」点「打开教务页」，登录后切换到「考试」，等列表显示后点底部「读取当前考试页」。
+**Android 2.2.4** 改进教务考试同步。如果列表已经显示却读取失败，课织会自动尝试从可见的考试行提取安排。仍未读到时，可点「粘贴考试列表」，预览后确认导入。
 
-[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.2.3/Kezhi-2.2.3-arm64.apk) · [更新说明](docs/RELEASE_2.2.3.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.2.3/SHA256SUMS.txt)
+[下载正式版 APK](https://github.com/flame-ray/kezhi/releases/download/v2.2.4/Kezhi-2.2.4-arm64.apk) · [更新说明](docs/RELEASE_2.2.4.md) · [校验文件](https://github.com/flame-ray/kezhi/releases/download/v2.2.4/SHA256SUMS.txt)
+
+[2.2.3](https://github.com/flame-ray/kezhi/releases/tag/v2.2.3) 新增「打开教务页」。登录后切换到「考试」，等列表显示后点底部「读取当前考试页」。
 
 [2.2.2](https://github.com/flame-ray/kezhi/releases/tag/v2.2.2) 支持从正方教务首页「成绩」旁的「考试」标签读取个人考试列表。使用首页同步时，请将「同步设置」中的考试页网址留空。
 

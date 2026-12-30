@@ -194,6 +194,66 @@ async function visibleExamPage(browser) {
   return result;
 }
 
+// Exercise the real Kotlin wrappers as well as the asset. WebView returns a quoted
+// string to Android, or null when script execution fails inside the school page.
+async function webViewExamReader(browser) {
+  const kt=fs.readFileSync('src-tauri/gen/android/app/src/main/java/app/kezhi/android/ExamPageReader.kt','utf8');
+  const wrapper=kt.split('internal fun request(')[1].split('return """')[1].split('""".trimIndent()')[0];
+  const lines=kt.split('internal fun visibleLines(')[1].split('"""')[1].replaceAll('$origin',JSON.stringify(origin));
+  const request=manual=>wrapper.replaceAll('$origin',JSON.stringify(origin))
+    .replace('$script',()=>source).replace('$args',manual?'0,0,true,true':'2026,1,false,false');
+  const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true});
+  await page.route('**/*',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}));
+  await page.goto(origin+'/home');
+  // Some portals define their own map with get/put and no has/set/values.
+  const legacy=(script,noJSON=false)=>page.evaluate('(function(){var Array={},Map=function(){this.get=function(){}};'+
+    (noJSON?'var JSON={};':'')+'return ('+script+');})()');
+  const entries=Array.from({length:5},(_,i)=>'2026-2027-1-仿真课程'+(i+1)+'-2027-01-'+(20+i)+'(10:10-11:40)-D-T10'+(i+1));
+  const list='<ul>'+entries.map(line=>'<li><a>'+line+'</a></li>').join('')+'</ul>';
+  const noise='<section><h3>消息</h3><p>2026-2027-1-无关消息-2027-01-10(09:00-11:00)-D-T101</p></section>';
+  const tabs='<ul class="nav nav-tabs"><li class="active"><a href="#scores">成绩</a></li>'+
+    '<li><a href="#exams" id="select-exam">考试</a></li></ul>';
+  await page.setContent(noise+tabs+'<section id="scores">成绩内容</section><section id="exams" hidden>'+list+'</section>'+noise);
+  await page.evaluate(()=>{
+    const button=document.getElementById('select-exam');
+    window.examClicks=0;
+    button.onclick=e=>{
+      e.preventDefault();window.examClicks++;
+      button.parentElement.previousElementSibling.className='';
+      button.parentElement.className='active';
+      document.getElementById('scores').hidden=true;
+      document.getElementById('exams').hidden=false;
+    };
+  });
+  assert.equal(await legacy(lines,true),'waiting');
+  assert.equal(JSON.parse(await legacy(request(false))).state,'exam-tab');
+  for (const manual of [true,false]) {
+    const data=JSON.parse(await legacy(request(manual)));
+    assert.equal(data.tables[0].rows.length,5);
+    assert.equal(JSON.parse(await legacy(request(manual),true)).state,'script-error');
+    assert.equal(await legacy(lines,true),'exam-lines\n'+entries.join('\n'));
+  }
+  assert.equal(await page.evaluate(()=>window.examClicks),1);
+  const home='<div>成绩\t考试</div>'+list;
+  await page.setContent('<iframe src="/embedded"></iframe>');
+  await page.evaluate(html=>document.querySelector('iframe').contentDocument.body.innerHTML=html,home);
+  assert.equal(await legacy(lines,true),'exam-lines\n'+entries.join('\n'));
+  for (const [html,expected] of [
+    ['<input type="password">'+home,'login'],
+    [noise+list,'waiting'],
+    [tabs+list,'waiting'],
+    ['<p>成绩 考试</p><p>学号 考生姓名</p>'+list,'waiting'],
+    ['<iframe src="https://outside.example/exams"></iframe>','waiting'],
+  ]) {
+    await page.setContent(html);
+    assert.equal(await legacy(lines,true),expected);
+  }
+  await page.setContent(home);
+  assert.equal(await legacy(lines.replaceAll(origin,'https://wrong.example'),true),'origin');
+  await page.close();
+  console.log('PASS Android script wrappers, missing host APIs, independent visible lines, origin and roster guards');
+}
+
 async function application(browser,result,home,visiblePage) {
   const page=await browser.newPage({viewport:{width:360,height:800},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 Android Synthetic'});
   const errors=[];
@@ -332,6 +392,6 @@ async function application(browser,result,home,visiblePage) {
 
 (async()=>{
   const browser=await chromium.launch({headless:true});
-  try {await application(browser,await school(browser),await homeExamTab(browser),await visibleExamPage(browser));}
+  try {await webViewExamReader(browser);await application(browser,await school(browser),await homeExamTab(browser),await visibleExamPage(browser));}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

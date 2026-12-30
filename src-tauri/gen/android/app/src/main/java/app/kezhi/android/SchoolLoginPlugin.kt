@@ -362,12 +362,11 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
+
   @SuppressLint("SetJavaScriptEnabled")
   private fun createLoginDialog(url: String, invoke: Invoke) {
     try {
-      val density = activity.resources.displayMetrics.density
-      fun dp(value: Int) = (value * density).toInt()
-
       val nextDialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
       val timetableMode = currentMode != "selection"
       val examMode = currentMode == "exam-page"
@@ -455,6 +454,14 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         setBackgroundColor(Color.rgb(246, 247, 251))
         if (timetableMode) addView(nextImportButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
       }
+
+      val pasteExams = if (examMode) Button(activity).apply {
+        text = "粘贴考试列表"
+        visibility = View.GONE
+        setTextColor(Color.rgb(48, 68, 176))
+        backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        bottomActions.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+      } else null
 
       val webView = WebView(activity)
       var pageLoading = false
@@ -589,6 +596,7 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
           super.onPageStarted(view, url, favicon)
           pageEpoch++
+          pasteExams?.visibility = View.GONE
           pageLoadFailed = false
           pageLoading = true
           lastAttemptUrl = url
@@ -669,6 +677,30 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
       }
 
       closeButton.setOnClickListener { nextDialog.dismiss() }
+      fun confirmExams(response: JSONObject, currentUrl: String) {
+        val snapshot = VisibleExamPage.confirm(response, currentUrl, allowedHost)
+        if (snapshot == null) {
+          val state = response.optString("state")
+          nextStatusText.text = VisibleExamPage.hint(state)
+          nextStatusText.setTextColor(Color.rgb(183, 69, 50))
+          nextImportButton.isEnabled = true
+          if (state != "login" && state != "origin") pasteExams?.visibility = View.VISIBLE
+          return
+        }
+        confirmedCurrentUrl = snapshot.getString("pageUrl")
+        confirmedPageSnapshot = snapshot.toString()
+        confirmed = true
+        nextDialog.dismiss()
+      }
+      pasteExams?.setOnClickListener {
+        val currentUrl = webView.url.orEmpty()
+        val epoch = pageEpoch
+        if (pageLoading || pageLoadFailed || !SavedPortalPolicy.isAllowedUrl(currentUrl, setOf(allowedHost))) return@setOnClickListener
+        showExamTextDialog(allowedHost) { snapshot ->
+          if (nextDialog === dialog && nextDialog.isShowing && loginWebView === webView && !pageLoading &&
+              !pageLoadFailed && epoch == pageEpoch && currentUrl == webView.url) confirmExams(snapshot, currentUrl)
+        }
+      }
       nextImportButton.setOnClickListener {
         val currentUrl = webView.url ?: ""
         if (examMode) {
@@ -677,25 +709,13 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
           val epoch = pageEpoch
           nextImportButton.isEnabled = false
           nextStatusText.text = "正在读取当前页的个人考试安排…"
-          captureExamSnapshot(webView) { response ->
-            if (nextDialog !== dialog || !nextDialog.isShowing || loginWebView !== webView ||
-                pageLoading || pageLoadFailed || pageEpoch != epoch) return@captureExamSnapshot
-            if (currentUrl != webView.url) {
-              updateLoginState(webView.url.orEmpty())
-              return@captureExamSnapshot
-            }
-            val snapshot = VisibleExamPage.confirm(response, currentUrl, allowedHost)
-            if (snapshot == null) {
-              nextStatusText.text = VisibleExamPage.hint(response?.optString("state"))
-              nextStatusText.setTextColor(Color.rgb(183, 69, 50))
-              nextImportButton.isEnabled = true
-              return@captureExamSnapshot
-            }
-            confirmedCurrentUrl = snapshot.getString("pageUrl")
-            confirmedPageSnapshot = snapshot.toString()
-            confirmed = true
-            nextDialog.dismiss()
-          }
+          pasteExams?.visibility = View.GONE
+          ExamPageReader.read(webView, allowedHost, current = {
+            val active = nextDialog === dialog && nextDialog.isShowing && loginWebView === webView &&
+              !pageLoading && !pageLoadFailed && pageEpoch == epoch
+            if (active && currentUrl != webView.url) updateLoginState(webView.url.orEmpty())
+            active && currentUrl == webView.url
+          }) { response -> confirmExams(response, currentUrl) }
           return@setOnClickListener
         }
         val cookieHeader = readCookies(currentUrl)
@@ -856,22 +876,48 @@ class SchoolLoginPlugin(private val activity: Activity) : Plugin(activity) {
     return true
   }
 
-  private fun captureExamSnapshot(webView: WebView, complete: (JSONObject?) -> Unit) {
-    val script = try { activity.assets.open("kezhi-exam-page.js").bufferedReader().use { it.readText() } }
-      catch (_: Exception) { complete(null); return }
-    // Manual mode never navigates or clicks a query. Validate the term in the app after reading.
-    val origin = JSONObject.quote("https://$allowedHost")
-    val read = """
-      (() => {
-        if (location.origin !== $origin) return null;
-        if (Array.from(document.querySelectorAll('input[type=password]')).some(el => el.getClientRects().length))
-          return JSON.stringify({state:'login'});
-        return (
-          $script
-        )(0,0,true,true);
-      })()
-    """.trimIndent()
-    webView.evaluateJavascript(read) { raw -> complete(SavedPortalPolicy.decode(raw)) }
+  // User-initiated paste only. No clipboard polling or persistence of the input.
+  private fun showExamTextDialog(host: String, onConfirm: (JSONObject) -> Unit) {
+    val input = EditText(activity).apply {
+      hint = "在这里长按粘贴，每场考试一行"
+      contentDescription = "个人考试列表"
+      minLines = 3
+      maxLines = 7
+      gravity = Gravity.TOP or Gravity.START
+      isSaveEnabled = false
+      inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+        android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+    }
+    val content = LinearLayout(activity).apply {
+      setPadding(dp(20), dp(8), dp(20), dp(8))
+      addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+    val editor = android.app.AlertDialog.Builder(activity)
+      .setTitle("粘贴考试列表")
+      .setMessage("复制「考试」下方的个人安排。每行需包含学年学期、科目、日期和起止时间。")
+      .setView(content).setNegativeButton("取消", null).setPositiveButton("预览", null).create()
+    editor.setOnShowListener {
+      editor.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val snapshot = ExamLines.parse(input.text.toString(), host)
+        if (snapshot == null) {
+          input.error = "没有识别到考试，请复制完整的考试行"
+          return@setOnClickListener
+        }
+        val rows = snapshot.getJSONArray("tables").getJSONObject(0).getJSONArray("rows")
+        val summary = (0 until rows.length()).joinToString("\n\n") { index ->
+          val row = rows.getJSONArray(index)
+          row.getString(1) + "  " + row.getString(3) + "\n" + row.getString(2)
+        }
+        android.app.AlertDialog.Builder(activity)
+          .setTitle("识别到 ${rows.length()} 场考试")
+          .setMessage(summary + "\n\n仅导入当前课表学期的有效考试。")
+          .setNegativeButton("返回修改", null)
+          .setPositiveButton("确认导入") { _, _ -> editor.dismiss(); onConfirm(snapshot) }
+          .show()
+      }
+    }
+    editor.show()
   }
 
   private fun captureScheduleSnapshot(webView: WebView, complete: (String) -> Unit) {

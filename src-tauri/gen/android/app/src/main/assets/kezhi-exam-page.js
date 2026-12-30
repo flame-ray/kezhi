@@ -1,14 +1,24 @@
 // Called by the saved school browser on the account's own HTTPS origin.
 // Follow personal exam views and their read-only search controls only.
 ((year, semester, queried = false, manual = false) => {
-  const result = (state, extra = {}) => JSON.stringify({state, pageUrl:location.origin + location.pathname, ...extra});
+  // The host page may replace Map, Array.from or other globals with old utility libraries.
+  const result = (state, extra = {}) => {
+    extra.state = state;
+    extra.pageUrl = location.origin + location.pathname;
+    return JSON.stringify(extra);
+  };
+  function list(nodes, project) {
+    const output = [];
+    for (let i=0; i<nodes.length; i++) output.push(project ? project(nodes[i]) : nodes[i]);
+    return output;
+  }
   const compact = s => String(s || '').replace(/\s+/g,'').replace(/[：:＊*]/g,'');
   const label = e => compact(e.innerText || e.textContent || e.value || e.title);
   const visible = e => e.getClientRects().length > 0 && !e.hidden &&
     !e.closest('[aria-hidden=true]') && e.ownerDocument.defaultView.getComputedStyle(e).visibility === 'visible';
   const docs = [document];
   for (const d of docs) {
-    for (const frame of d.querySelectorAll('iframe,frame')) {
+    for (const frame of list(d.querySelectorAll('iframe,frame'))) {
       if (docs.length >= 12 || !visible(frame)) continue;
       try {
         const sub = frame.contentDocument;
@@ -17,13 +27,16 @@
     }
   }
   const personal = /^(?:我的考试|(?:学生个人|学生|个人|我的|本学期|期末)?(?:考试安排(?:信息|表)?|考试信息|考试时间|考试日程|考场安排|考试计划|考试查询|考场查询)(?:查询|查看)?)$/;
-  const aliases = new Map([
+  const aliases = [
     ['考试课程名称','课程名称'], ['考试科目名称','考试科目'], ['考试名称','考试科目'],
     ['考试日期时间','考试时间'], ['考试日期及时间','考试时间'], ['考试时间段','考试时段'],
     ['考试教室名称','考试教室'], ['考场地点','考试地点'], ['考场地址','考试地点'],
     ['考场座位号','座位号'], ['考试座位号','座位号'], ['座位号码','座位号'],
-  ]);
-  const fieldName = name => aliases.get(name) || name;
+  ];
+  const fieldName = name => {
+    const alias = aliases.find(pair => pair[0] === name);
+    return alias ? alias[1] : name;
+  };
   const headerName = e => fieldName(label(e));
   const fields = /^(?:学年|学期|学年学期|课程名称|课程名|科目名称|考试课程|考试科目|科目|课程代码|课程号|课程编号|考试日期|日期|考试时间|考试时段|考试起止时间|开始时间|结束时间|开考时间|考试开始时间|考试结束时间|考场|考场名称|考试地点|考试教室|教室名称|地点|座位|座号|座位号|考试性质|考试类型|考试类别|考试场次|校区|校区名称)$/;
   const timeLabel = /^(考试时间|考试日期|考试时段|考试起止时间|开考时间|考试开始时间|开始时间)$/;
@@ -38,7 +51,8 @@
   function isSelected(tab) {
     // An active dashboard panel may contain both tabs. Only the control or its item is relevant.
     const selected = '.active,.selected,[aria-selected=true],[aria-current=true]';
-    return tab.matches(selected) || !!tab.parentElement?.closest('li,[role=tab]')?.matches(selected);
+    const parent = tab.parentElement && tab.parentElement.closest('li,[role=tab]');
+    return tab.matches(selected) || !!(parent && parent.matches(selected));
   }
   function localPanel(tab) {
     const id = tab.getAttribute('aria-controls') || '';
@@ -58,7 +72,7 @@
       if (href && !/^(?:#[\w:.-]*|javascript:\s*(?:void\s*\(\s*0\s*\))?\s*;?)$/i.test(href)) continue;
       for (let group=tab.parentElement,depth=0;group && group!==doc.body && depth<6;group=group.parentElement,depth++) {
         if (group.textContent.length>260) break;
-        const grade = Array.from(group.querySelectorAll(tabControls)).find(e=>visible(e) && label(e)==='成绩');
+        const grade = list(group.querySelectorAll(tabControls)).find(e=>visible(e) && label(e)==='成绩');
         if (!grade) continue;
         const gradeTab = grade.closest('a,button,[role=tab]') || grade.querySelector('a,button,[role=tab]') || grade;
         const target = localPanel(tab);
@@ -73,7 +87,7 @@
   function homePanel({group,target,grades}) {
     if (target && visible(target)) return target;
     for (let parent=group.parentElement; parent && parent!==group.ownerDocument.body; parent=parent.parentElement) {
-      const panes = Array.from(parent.querySelectorAll('.tab-pane,[role=tabpanel]')).filter(p=>
+      const panes = list(parent.querySelectorAll('.tab-pane,[role=tabpanel]')).filter(p=>
         p!==grades && visible(p) && !p.contains(group) && (group.compareDocumentPosition(p)&4));
       const active = panes.find(p=>p.matches('.active,[aria-selected=true]'));
       if (active || panes.length===1) return active || panes[0];
@@ -95,21 +109,20 @@
 
   function readHomePanel(panel, pair) {
     if (!panel || panel.matches('[aria-busy=true]')) return;
-    const rows = new Map();
+    const rows = [];
     const add = row => {
-      if (!row) return;
-      const id = JSON.stringify(row);
-      if (rows.has(id)) return;
-      budget -= id.length;
-      rows.set(id,row);
+      if (!row || rows.length>150 || budget<0 || rows.some(r=>r.every((value,i)=>value===row[i]))) return;
+      budget -= row.join('').length;
+      rows.push(row);
     };
     // Only complete timetable lines leave the page. Never export body text or
     // student rosters, even when the list is outside the expected tab panel.
     const candidates = 'li,[role=listitem],p,dd,td,a,[title],[aria-label],div,span,pre';
     const nodes = panel.querySelectorAll(candidates);
-    for (const node of [panel,...Array.from(nodes).slice(0,4000)]) {
+    for (let index=-1; index<nodes.length && index<4000; index++) {
+      const node = index===-1 ? panel : nodes[index];
       if (pair && (!(pair.group.compareDocumentPosition(node)&4) || pair.group.contains(node) ||
-          pair.grades?.contains(node))) continue;
+          (pair.grades && pair.grades.contains(node)))) continue;
       if (node.closest('nav,[hidden],[aria-hidden=true],[aria-busy=true],.nav-tabs,[role=tablist],.messages,.notice,.grades')) continue;
       if (node.childElementCount > 35 || node.querySelector('li,tr,p,[role=listitem],ul,ol,table,form')) continue;
       const text = node.textContent || '';
@@ -117,8 +130,10 @@
       if ((!/20\d\d/.test(text) && !/20\d\d/.test(full)) || !visible(node)) continue;
       const container = node.closest('table,ul,ol,dl,[role=list],.tab-pane,[role=tabpanel]');
       if (container && /学号|准考证号|考生姓名/.test(container.innerText)) continue;
-      if (node.closest('tr')?.cells.length>1) continue;
-      const heading = node.closest('section,.panel,.card')?.querySelector('h1,h2,h3,h4,.panel-title');
+      const tr = node.closest('tr');
+      if (tr && tr.cells.length>1) continue;
+      const section = node.closest('section,.panel,.card');
+      const heading = section && section.querySelector('h1,h2,h3,h4,.panel-title');
       if (heading && /^(?:消息|通知|成绩|公告|成绩单|成绩查询)$/.test(label(heading))) continue;
       const value = node.innerText || text;
       const row = parseHomeLine(full) || parseHomeLine(value);
@@ -127,12 +142,12 @@
         for (const line of value.split(/[\r\n]+/).slice(0,151)) add(parseHomeLine(line));
       }
     }
-    if (budget<0 || rows.size>150) return result('limit');
-    if (rows.size) return result('ready',{tables:[{headers:['学年学期','课程名称','考试时间','考试地点'],rows:Array.from(rows.values())}]});
+    if (budget<0 || rows.length>150) return result('limit');
+    if (rows.length) return result('ready',{tables:[{headers:['学年学期','课程名称','考试时间','考试地点'],rows}]});
   }
 
   for (const doc of docs.slice().reverse()) {
-    if (!doc.body || Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
+    if (!doc.body || list(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
     const pair = homeTab(doc);
     if (pair) {
       const {tab,group,gradeTab} = pair;
@@ -154,7 +169,7 @@
       if (!gradesActive && panel && /^(暂无(相关)?(数据|记录|考试(安排)?)|没有(查询到|相关)?(考试|记录|数据)|无考试安排)[！!。]?$/.test(compact(panel.innerText)))
         return result('empty',{tables:[]});
     } else if (manual || location.hostname==='jwgl.ndnu.edu.cn' ||
-               Array.from(doc.querySelectorAll('h1,h2,h3,.panel-title')).some(e=>personal.test(label(e)))) {
+               list(doc.querySelectorAll('h1,h2,h3,.panel-title')).some(e=>personal.test(label(e)))) {
       // A standalone list or an explicitly selected page may have no tab strip.
       const home = readHomePanel(doc.body);
       if (home) return home;
@@ -164,12 +179,12 @@
   // Mobile portals often render one labelled set of fields per exam instead of a table.
   // Match complete, unambiguous cards only and never return free-form page text.
   function readCards(doc) {
-    const groups = new Map();
+    const groups = [];
     const blocks = doc.querySelectorAll('article,dl,.exam-card,.exam-item,.van-cell-group,.weui-panel,.mui-table-view-cell,[role=listitem],li');
-    for (const block of Array.from(blocks).slice(0, 250)) {
+    for (const block of list(blocks).slice(0, 250)) {
       if (!visible(block) || block.closest('table,form,nav') || block.querySelector('table,input') ||
           block.textContent.length > 2000 || !/考试|考场|开考/.test(block.textContent)) continue;
-      const values = new Map();
+      const headers = [], row = [];
       let ambiguous = false;
       const lines = block.innerText.split(/[\r\n]+/).map(s=>s.trim()).filter(Boolean);
       for (let i=0;i<lines.length;i++) {
@@ -178,36 +193,36 @@
         if (/^(学号|考生姓名|姓名|考号|准考证号)$/.test(name)) { ambiguous=true; break; }
         if (!fields.test(name)) continue;
         const next = lines[i+1] || '';
-        const value = parts?.[2] || (!/^[一-鿿 ]{1,12}[:：]/.test(next) && !fields.test(fieldName(compact(next))) ? next : '');
+        const value = (parts && parts[2]) || (!/^[一-鿿 ]{1,12}[:：]/.test(next) && !fields.test(fieldName(compact(next))) ? next : '');
         if (!value) continue;
-        if (values.has(name)) { ambiguous=true; break; }
-        values.set(name,value.slice(0,220));
+        if (headers.indexOf(name)>=0) { ambiguous=true; break; }
+        headers.push(name);
+        row.push(value.slice(0,220));
       }
-      const headers=Array.from(values.keys());
       if (ambiguous || !hasHeaders(headers)) continue;
       const fingerprint=headers.join('|');
-      if (!groups.has(fingerprint)) groups.set(fingerprint,{headers,rows:[]});
-      const group=groups.get(fingerprint), row=Array.from(values.values());
+      let group=groups.find(g=>g.headers.join('|')===fingerprint);
+      if (!group) { group={headers,rows:[]}; groups.push(group); }
       if (group.rows.some(r=>r.every((v,i)=>v===row[i]))) continue;
       budget-=row.join('').length;
-      if (budget<0 || group.rows.length>=150 || groups.size>10) return false;
+      if (budget<0 || group.rows.length>=150 || groups.length>10) return false;
       group.rows.push(row);
     }
-    tables.push(...groups.values());
+    for (const group of groups) tables.push(group);
     return true;
   }
   for (const doc of docs.slice().reverse()) {
-    if (Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
-    const title = [doc.title, ...Array.from(doc.querySelectorAll('h1,h2,h3,.panel-title,.breadcrumb li:last-child'),label)].map(compact);
+    if (list(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
+    const title = [doc.title].concat(list(doc.querySelectorAll('h1,h2,h3,.panel-title,.breadcrumb li:last-child'),label)).map(compact);
     const examPage = title.some(t=>t==='我的考试' || personal.test(t) || /考试安排|考试信息|考试查询|考场查询|考试时间查询/.test(t))
-      || Array.from(doc.querySelectorAll('th')).some(th=>/^(考试时间|考试日期|考试地点|考场名称|考试科目)$/.test(headerName(th)));
+      || list(doc.querySelectorAll('th')).some(th=>/^(考试时间|考试日期|考试地点|考场名称|考试科目)$/.test(headerName(th)));
     if (examPage && !manual) {
-      const query = Array.from(doc.querySelectorAll('button,input[type=button],a.btn')).find(e=>visible(e) && /^(查询|搜索|检索|查询考试安排)$/.test(label(e)));
+      const query = list(doc.querySelectorAll('button,input[type=button],a.btn')).find(e=>visible(e) && /^(查询|搜索|检索|查询考试安排)$/.test(label(e)));
       const yearSelect = doc.querySelector('select#xnm,select[name=xnm],select[name=xn]');
       const termSelect = doc.querySelector('select#xqm,select[name=xqm],select[name=xq]');
       const choose = (sel,match) => {
         if (!sel) return 'ok';
-        const option = Array.from(sel.options).find(o=>!o.disabled && match(o));
+        const option = list(sel.options).find(o=>!o.disabled && match(o));
         if (!option) return sel.options.length > 1 ? 'term' : 'waiting';
         if (option.selected) return 'ok';
         if (!query || sel.disabled || sel.dataset.kezhiChosen) return 'term';
@@ -233,18 +248,19 @@
         query.click();
         return result('queried');
       }
-      if (Array.from(doc.querySelectorAll('[aria-busy=true],.ui-jqgrid .loading,.el-loading-mask')).some(visible)) return result('waiting');
-      empty ||= /暂无(?:数据|记录|考试)|没有(?:查询到|符合条件的|相关)?(?:考试|记录|数据)|无考试安排/.test(compact(doc.body?.innerText));
+      if (list(doc.querySelectorAll('[aria-busy=true],.ui-jqgrid .loading,.el-loading-mask')).some(visible)) return result('waiting');
+      empty = empty || /暂无(?:数据|记录|考试)|没有(?:查询到|符合条件的|相关)?(?:考试|记录|数据)|无考试安排/.test(compact(doc.body && doc.body.innerText));
     }
     const before=tables.length;
-    for (const table of doc.querySelectorAll('table')) {
+    for (const table of list(doc.querySelectorAll('table'))) {
       if (!visible(table) || table.querySelector('table') || budget<=0 || tables.length>=10) continue;
-      const rows=Array.from(table.rows).slice(0,150);
-      let first=rows.slice(0,6).findIndex(r=>hasHeaders(Array.from(r.cells,headerName)));
-      const split = table.closest('.ui-jqgrid,.el-table,.ant-table')?.querySelector('.ui-jqgrid-htable thead tr,.el-table__header thead tr,.ant-table-header tr');
+      const rows=list(table.rows).slice(0,150);
+      let first=rows.slice(0,6).findIndex(r=>hasHeaders(list(r.cells,headerName)));
+      const grid = table.closest('.ui-jqgrid,.el-table,.ant-table');
+      const split = grid && grid.querySelector('.ui-jqgrid-htable thead tr,.el-table__header thead tr,.ant-table-header tr');
       const header = first<0?split:rows[first];
       if (!header) continue;
-      const labels=Array.from(header.cells,headerName);
+      const labels=list(header.cells,headerName);
       if (!hasHeaders(labels) || labels.length>60) continue;
       const columns=labels.map((name,i)=>fields.test(name)?i:-1).filter(i=>i>=0);
       const body=[];
@@ -264,8 +280,8 @@
   if (empty) return result('empty',{tables:[]});
   if (manual || queried) return result('waiting');
   for (const doc of docs) {
-    if (Array.from(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
-    const anchors=Array.from(doc.querySelectorAll('a,button,[role=menuitem],[data-url]'));
+    if (list(doc.querySelectorAll('input[type=password]')).some(visible)) continue;
+    const anchors=list(doc.querySelectorAll('a,button,[role=menuitem],[data-url]'));
     const menu=anchors.find(e=>personal.test(label(e)) && !e.closest('form,table') && !e.disabled);
     if (menu) {
       const href=menu.getAttribute('data-url') || menu.getAttribute('data-href') || menu.getAttribute('href');
